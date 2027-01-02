@@ -205,6 +205,9 @@ machine. So a block has the same bytes in each process, and its key can be the h
   fixes need two frees, and `free_address!` of a value without a fix and without the bit ends the run. A search keeps each fixed value alive and at its
   place, and each value with the bit at its place. In stock Julia, both functions only keep the value alive
   ([decision 93](../../design/architecture-decisions.md#93-fix_address-and-free_address-are-functions-that-the-compiler-knows)).
+- **`GC.@preserve items value`.** The code writes the value of each variable into a place of its own in the frame of the function, where a search finds it, and empties the place behind the last part. So it costs two writes, and no call of
+  the machine. An empty piece of assembler gets the address of the place. So LLVM removes no write, and the call at the end of a function does not take the place of the frame
+  ([decision 382](../../design/architecture-decisions.md#382-a-program-can-take-the-address-of-its-own-array-with-pointer-and-gcpreserve)).
 
 Texts and other constants lie in the block, after the code.
 
@@ -811,6 +814,10 @@ as a copy keeps the table, and a traced run holds both programs in one process, 
 gives it to the entry `find_symbol` of the machine at each evaluation. The code keeps no symbol for a later evaluation, because a block has
 no section that the code can write. `Symbol(text)` calls the same function. A text with the byte 0 ends the run. `objectid` of a symbol
 is the hash of its text, so it is the same in each process.
+
+**A comparison with a symbol in the text asks for no symbol** ([LlvmOperation.gl](../../../compiler/LlvmOperation.gl), `write_name_comparison!`). For `name === :size`, the code reads the first 8 bytes of the text of `name`, and it
+compares them with a number that has the bytes of `size` and 4 bytes of 0. A symbol has 8 bytes of 0 behind its text, so the read is always inside of the record, and the bytes decide a name with up to 7 bytes. For a name with 8 bytes, the code also
+compares the size. For a longer name, it calls `make_symbol` only when the size and the first 8 bytes agree. So a method with many such tests, such as an own `getproperty`, costs some instructions for each test.
 
 ## A text from values
 

@@ -3939,6 +3939,55 @@ function test_question_kind_and_supertype_of_a_definition_are_those_of_its_whole
     return join_texts([supertypes[2], supertypes[3], supertypes[4], supertypes[5]], ", ") == "Any, Shape, Round, Any"
 end
 
+# Which checks an edit of a struct starts
+
+# The check of a method with a type parameter compares it with each other method of its function. So `get_kind(Type{<:Ring})` needs the supertype of `Disc`, and no field of it.
+const DISC_METHODS = """
+    abstract type Shape end
+    abstract type Round <: Shape end
+    struct Ring <: Round
+        size::Int
+    end
+    function get_kind(type::Type{<:Ring})
+        return 1
+    end
+    function get_kind(type::Type{<:Disc})
+        return 2
+    end
+    function measure(disc::Disc)
+        return disc.size
+    end
+    function make_disc()
+        return Disc(1)
+    end
+    """
+
+# The methods whose bodies the compiler checks after an edit gives a slot another text, in a program with `struct Disc <: Shape` and its field `size`.
+function list_checks_of_edit(slot::String, text::String)::String
+    program = make_program_of_text(combine_texts([DISC_METHODS, "struct Disc <: Shape\n    size::Int\nend\n"]))
+    edit_slot!(program, slot, text)
+    return describe_computed(program, ASK_BODY)
+end
+
+# A new field starts no check of a method that needs only the supertype of the struct, and it can stand at each place.
+function test_question_new_field_starts_only_the_checks_that_need_the_fields()
+    return list_checks_of_edit("Disc", "struct Disc <: Shape\n    size::Int\n    name::String\nend") == "get_kind(Type{<:Disc}), make_disc(), measure(Disc)" &&
+           list_checks_of_edit("Disc", "struct Disc <: Shape\n    name::String\n    size::Int\nend") == "get_kind(Type{<:Disc}), make_disc(), measure(Disc)"
+end
+
+# Another supertype, `mutable`, and a new method with a type in its signature start each check that depends on them.
+function test_question_new_supertype_starts_the_checks_that_compare_the_type()
+    return list_checks_of_edit("Disc", "struct Disc <: Round\n    size::Int\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), make_disc(), measure(Disc)"
+end
+
+function test_question_new_kind_of_a_struct_starts_the_checks_that_compare_the_type()
+    return list_checks_of_edit("Disc", "mutable struct Disc <: Shape\n    size::Int\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), make_disc(), measure(Disc)"
+end
+
+function test_question_new_method_for_a_type_starts_the_checks_that_compare_it()
+    return list_checks_of_edit("get_kind(Type{<:Round})", "function get_kind(type::Type{<:Round})\n    return 3\nend") == "get_kind(Type{<:Disc}), get_kind(Type{<:Ring}), get_kind(Type{<:Round})"
+end
+
 # Methods for types with other names
 
 # A function with one method for each struct. `Cup` has the supertype that a test gives.
@@ -3950,7 +3999,7 @@ function make_method_for_each_struct(supertype::String)::String
                        "function measure(x::Tuple{T}, y::T) where {T}", "    return 5", "end", "function measure(x::Function, y::Int)", "    return 6", "end"])
 end
 
-# The methods whose signatures an answer read, one in each line.
+# The methods whose signatures an answer read, one in each line. The signatures of the types are not in the list.
 function list_read_signatures(program::Program, kind::Int, name::String)::String
     get_answer_of(program, kind, name)
     found = String[]
@@ -3958,8 +4007,9 @@ function list_read_signatures(program::Program, kind::Int, name::String)::String
     place = 1
     while place < length(reads)
         question = program.questions[reads[place]]
-        if question.kind == ASK_SIGNATURE
-            push!(found, get_text(program.names, question.name))
+        slot = get_text(program.names, question.name)
+        if question.kind == ASK_SIGNATURE && get_byte(slot, ncodeunits(slot)) == 41
+            push!(found, slot)
         end
         place = place + 2
     end
@@ -4325,4 +4375,22 @@ function test_lines_of_numbers()
         end
     end
     return make_number_lines(Int[]) == ""
+end
+
+# The definitions of another version of Giulia
+
+function find_read_fault(source::String)::String
+    try
+        read_source(make_program(), source)
+    catch exception
+        return exception isa ErrorException ? exception.msg : "another exception"
+    end
+    return ""
+end
+
+# A store can hold a definition that this version can not read. The message names it and gives the reason, because the same text stands in the answer of each command that needs the program.
+function test_definition_that_can_not_be_read_is_named()
+    return starts_with(find_read_fault("# The half.\nfunction half(x::Int)\n    return x +\nend"), "this version of Giulia can not read the definition `function half(x::Int)` of the program: line ") &&
+           find_read_fault("const A = 1\n\nconst B = 2") == "this version of Giulia can not read the definition `const A = 1` of the program: it is not one definition" &&
+           find_read_fault("# One.\nconst A = 1") == ""
 end

@@ -256,7 +256,7 @@ function is_lost_type(program::Program, part::Int)::Bool
     if is_union_type(names, type) || holds_tuples(names, type) || is_language_name(get_type_name(names, type))
         return false
     end
-    kind = ask_tree_kind(program, type)
+    kind = ask_type_kind(program, type)
     return kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT && kind != NODE_ABSTRACT_TYPE
 end
 
@@ -299,6 +299,25 @@ function put_exact_types!(program::Program, slot::Int, tree::Node)
         type.name = put_argument_types(names, type.name, parameters, slot_types)
     end
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
+    stop_at_lost_result!(names, tree, parameters, slot_types)
+end
+
+# A result type that names a type parameter without a type stops the call before its first statement, as in Julia.
+function stop_at_lost_result!(names::TextTable, tree::Node, parameters::Vector{Node}, types::Vector{Int})
+    if tree.kind != NODE_FUNCTION || tree.children[2].kind == NODE_NONE || !has_number(types, 0)
+        return
+    end
+    lost = Int[]
+    for index in 1:length(types)
+        if types[index] == 0
+            push!(lost, parameters[index].name)
+        end
+    end
+    parameter = find_first_name(names, tree.children[2].name, lost)
+    if parameter != 0
+        tree.children[3].children = [make_lost_stop(names, parameter, tree.children[2].number, Node[])]
+        tree.children[2] = make_node(NODE_NONE, 0, Node[])
+    end
 end
 
 # Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the
@@ -321,7 +340,7 @@ function put_open_types!(program::Program, tree::Node, parameters::Vector{Node})
         end
     end
     if tree.children[2].kind != NODE_NONE
-        tree.children[2].name = open_parameter_type(names, tree.children[2].name, parameters)
+        tree.children[2].name = open_result_type(names, tree.children[2].name, parameters)
     end
     replace_tree_parameters!(names, tree, parameters, list_unknown_types(names, parameters))
 end
@@ -349,6 +368,14 @@ function open_parameter_type(names::TextTable, type::Int, parameters::Vector{Nod
         push!(types, make_unknown_type(names, make_number_text(length(types) + 1), limit))
     end
     return open_filled_type(names, replace_parameters(names, type, parameters, types))
+end
+
+# The same for the written type of a result. No type is the address of each type, so `Ptr{T}` is `Any` here, and each `return` of the code has a stop (`plan_parameter_stops!`).
+function open_result_type(names::TextTable, type::Int, parameters::Vector{Node})
+    if holds_address_type(names, type) && names_unknown_type(names, replace_parameters(names, type, parameters, list_unknown_types(names, parameters)))
+        return NAME_ANY
+    end
+    return open_parameter_type(names, type, parameters)
 end
 
 # The type of each type parameter, or the type parameter itself where the call leaves it without a type.
@@ -507,9 +534,15 @@ end
 
 # The answer about the signature of a method: its types and its type parameters, or "" for a method without type parameters, whose slot has its types. So a new
 # body of a method changes no selection.
+#
+# For a type, it is the tree without the fields, the methods and each `global` inside it: the kind, the supertype, the type parameters, and the bits of a `primitive type`. So a new field of a
+# struct changes no answer that needs only these.
 function compute_signature(program::Program, method::Int)
     bytes = UInt8[]
-    if ends_with_method_parameters(ask(program, ASK_TREE, method))
+    text = ask(program, ASK_TREE, method)
+    if starts_type_definition(text)
+        append_tree!(bytes, program.names, remove_fields(ask_tree(program, method)))
+    elseif ends_with_method_parameters(text)
         tree = ask_tree(program, method)
         types = list_argument_nodes(tree)
         made = find_made_type(program.names, tree)
@@ -519,6 +552,15 @@ function compute_signature(program::Program, method::Int)
         append_tree!(bytes, program.names, make_signature_node(types, get_type_parameters(tree)))
     end
     return make_text(bytes)
+end
+
+# Whether the text of a tree is that of a struct or of an abstract type.
+function starts_type_definition(text::String)
+    if text == ""
+        return false
+    end
+    kind = get_byte(text, 1)
+    return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 
 # Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block, its braces and the struct around it.
@@ -670,7 +712,7 @@ end
 # parameter, because the values of the fields then give its type.
 function find_open_constructor(program::Program, name::Int)
     names = program.names
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name) ||
        has_inner_method(program, get_braces_list_name(names, name))
         return 0
@@ -2284,7 +2326,7 @@ function names_values(program::Program, name::Int)
     elseif name <= LAST_SIGN
         return false
     end
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 

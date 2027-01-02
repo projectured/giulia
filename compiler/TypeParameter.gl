@@ -488,6 +488,27 @@ function count_uses(names::TextTable, type::Int, name::Int, place::Int)::Int
     return count
 end
 
+# The first of some type parameters that a type names, or 0. Julia computes the parts of a type from left to right.
+function find_first_name(names::TextTable, type::Int, parameters::Vector{Int})::Int
+    if has_number(parameters, type)
+        return type
+    elseif is_limit(names, type)
+        return find_first_name(names, get_limit_type(names, type), parameters)
+    elseif !has_braces(names, type)
+        return 0
+    end
+    for part in get_type_arguments(names, type)
+        found = find_first_name(names, part, parameters)
+        if found != 0
+            return found
+        end
+    end
+    if is_repeated_part(names, type) && has_number(parameters, get_part_count(names, type))
+        return get_part_count(names, type)
+    end
+    return 0
+end
+
 # The largest count of places in one group that have a type parameter as their type. The arguments of a method are one group, and each limit is a group of its own: that
 # of another type parameter, and that in braces, such as `Vector{<:Tuple{T,T}}`. Two groups do not add up, as in Julia. A type parameter with two places in one group,
 # and with no place in braces, is one exact type: `f(::T, ::T)` takes no `f(1, "a")`, and `f(::Vector{<:Tuple{T,T}})` takes no `f([(1, "a")])`.

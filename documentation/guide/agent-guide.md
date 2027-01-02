@@ -74,6 +74,8 @@ store/giulia help [<command>]
 | see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
 | list the older versions of a definition, and read one | `store/giulia versions agent-a get_total`, `store/giulia show agent-a get_total --version 2` |
 
+The field `callers` in the output of `show` and `set` leaves out a method with a type parameter that no function calls yet; `store/giulia uses agent-a get_total` gives the complete list.
+
 ## Change
 
 ```
@@ -188,4 +190,5 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - To call a C library, write `ccall((:strlen, LIBC), Csize_t, (Ptr{UInt8},), text)`, where `const LIBC = "libc.so.6"` names the library. `unsafe_load`, `unsafe_store!` and
   `unsafe_string` read and write C memory, and a wrong address stops the run. A test that writes there needs `declares(outside_effect)`.
   `Ref` comes from the library: pass `count = Ref{Cint}(0)` where C expects a `Ptr{Cint}` to write to, and read the value with `count[]`.
+  For an address inside an array, use `pointer(items, index)` from the library, and keep the array alive while the address is in use: `GC.@preserve items f(pointer(items, index))`.
 - A comment above a definition belongs to it, and the store keeps it.

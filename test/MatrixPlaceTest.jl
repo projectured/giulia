@@ -102,6 +102,20 @@ const PLACE_READS = split_calls("""
     hash(:) == hash(hide(:))
     isequal(:, hide(:))
     : == hide(:)
+    Colon()
+    Colon() === (:)
+    hide(:) === Colon()
+    hide(1) === Colon()
+    typeof(Colon())
+    Colon()(1, 3)
+    [Colon(), 1]
+    [1, 2, 3][Colon()]
+    matrix[Colon(), 1]
+    matrix[1, Colon()]
+    matrix[Colon()]
+    view(matrix, Colon(), 2)
+    take_colon(Colon())
+    take_only_colon(Colon())
     take_colon(:)
     take_colon(hide(:))
     take_colon(1)

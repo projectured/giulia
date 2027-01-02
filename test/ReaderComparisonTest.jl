@@ -2,6 +2,8 @@
 
 load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
 
+using Random: MersenneTwister
+
 @testset "the reader agrees with the parser of Julia" begin
     definitions = read_compiler_definitions()
     @test length(definitions) > 400
@@ -86,6 +88,26 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         texts = ["macro m(x)\n return quote\n a $sign $number\n b\n end\nend" for number in ("0x1f", "(0x0102)", "0xffffffffffffffff", "0b1", "c && 0x1f") for sign in ("&&", "||")]
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["function f(a)\n a && 0x1f\n return a\nend"]) == (; accepted = 0, rejected = 1, stricter = 0, different = 0)
+    end
+    @testset "a `+` before a number with a base is a part of the number only directly before it" begin
+        places = ["f(a) = NUMBER", "f(a) = :(NUMBER)", "f(a) = :(a * NUMBER)", "f(a) = :(a^NUMBER)", "f(a) = [a (NUMBER)]", "f(a) = NUMBER + 1", "@m NUMBER", "@m NUMBER [b]", "@m(NUMBER, a)", "macro m(a)\n x = NUMBER\n return x\nend", "macro m(a)\n NUMBER\n return a\nend"]
+        texts = [replace(place, "NUMBER" => sign * number) for place in places for sign in ("+", "+ ", "-", "- ") for number in ("0x1f", "0b11", "0o17", "0x1f_ff", "1_000", "1.5")]
+        @test compare_readers(texts).different == 0
+        @test compare_printed(texts).different == 0
+    end
+    @testset "a number does not end with the sign of its exponent" begin
+        make_text(value) = "function f(a)\n return $value\nend"
+        taken = ["2e - a", "2f", "2e-1", "2f+1", "1.5E + a", "2e", "a - 2f"]
+        refused = ["2e-a", "2e- a", "102f- (a)", "2E+", "1.5f+ 1", "a * 2f- (a - 1)", "2._5e-a"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "a change with a dot of a joined list" begin
+        make_text(value) = "function f(a, b)\n $value\n return g(a, $value)\nend"
+        taken = ["[a; b] .= 1", "[a\n b].= b", "Int[a; b] .= b", "[a b] .= 1", "[a b; b a] .= 1", "Int[a b] .= b", "Int[a b; b a] .= a", "Int[a, b] .= 1"]
+        refused = ["[a, b] .= 1"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
     end
     @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
         make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
@@ -295,9 +317,66 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
               "x = [a -1, [b]]", "x = [a -1 b]", "x = [a -2^2 [b]]", "x = [a -9223372036854775808 b]", "x = [a -1 (b)]", "x = f(-1, [b])", "x = f(-1\n[b])", "x = [f(-1) [b]]", "@m -1 [b]"]
     @test compare_statements(places).different == 0
     @test compare_statements(places).accepted > 8
-    # A pattern is in one line between two `"`, with flags or without them. Julia takes three `"`, and both readers refuse a new line in it.
-    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i")]
-    @test compare_statements(patterns) == (; accepted = 0, rejected = 8, stricter = 12, different = 0)
+    # A pattern stands between two `"` or between three of them, with flags or without them, and it can have more than one line.
+    patterns = [replace("x = @", "@" => replace(place, "#" => text)) for place in ("#", "(#)", "f(#, a)", "[# a]") for text in ("r\"\"\"a\"\"\"", "r\"\"\"a\"\"\"m", "s\"\"\"a\"\"\"", "r\"\"\"a\nb\"\"\"i", "r\"a\nb\"i", "r\"\"\"\n    a \"b\"\n      \\\"\n   \t c\n\n    \"\"\"x", "s\"\"\"\n\n\ta\\\\\n\t b\\\\\"\"\"")]
+    @test compare_statements(patterns) == (; accepted = 28, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $pattern\n return x\nend" for pattern in patterns) == (; accepted = 28, different = 0)
+    # A carriage return in a pattern is a new line, also together with the one behind it. Behind a `\`, Julia keeps it.
+    returns = [replace(pattern, '\n' => ending) for pattern in patterns if contains(pattern, '\n') for ending in ("\r\n", "\r")]
+    @test compare_statements(returns) == (; accepted = 24, rejected = 8, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $pattern\n return x\nend" for pattern in returns) == (; accepted = 24, different = 0)
+    @test compare_statements(["x = r\"a\0\"", "x = s\"\"\"\n\0\"\"\""]).accepted == 0
+    # An assignment in the parentheses of a mark is the same statement as without them.
+    assignments = [replace(place, "#" => "$mark($assignment)") for mark in ("@inbounds", "@inline") for assignment in ("a[1] = 2", "a.b = 2", "x = a[1]", "a[1] += 2", "a[1] = b = 2") for place in ("#", "a && #", "x = #", "(#; 1)", "x = f(#, 1)", "x = [# 1]", "@m # 1", "x = a ? # : 1")]
+    @test compare_statements(assignments).different == 0
+    @test compare_statements(assignments) == (; accepted = 54, rejected = 26, stricter = 0, different = 0)
+    updates = ["x = [(a[1] += 2) 1]", "x = [(b += 2) 1; 3 4]", "x = Int[(b += 2) 1]", "x = [(b += 2); 1]", "x = [(b += 2), 1]"]
+    @test compare_statements(updates) == (; accepted = 5, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $assignment\n return x\nend" for assignment in assignments).different == 0
+    @test compare_statements(["@inbounds(a[1] = 2, b)", "@inbounds(; a = 2)", "@inbounds(a[1] = 2) = 3", "@inbounds(a = 1, b = 2)"]).accepted == 0
+    # A float with the base 16 has an exponent of two. Its bits are those of stock Julia, also right between two floats.
+    floats = ["0x1p63", "0x1.8p3", "0x.8p0", "0x1.p3", "0x1P3", "0x1p-2", "0x1p+3", "0xAbC.dEfp-3", "0x1_0p3", "0x_1p3", "0x1p1_0", "0x0p0", "0x0p99999", "0xfp3", "0x1ep-1", "0x1fffffffffffff8p0", "0x1fffffffffffff7p0",
+              "0x1.00000000000008p0", "0x1.0000000000000801p0", "0x1.00000000000018p0", "0x1p-1074", "0x1p-1075", "0x1.8p-1075", "0x1.8p-1074", "0x1p-1076", "0x1p-99999", "0x1.fffffffffffffp1023", "0x0.fffffffffffff8p-1022"]
+    places = ["x = @", "x = -@", "x = a + +@", "x = f(@, [1 @])", "x = @ * a - @", "x = a[1]:@", "x = (@)^2", "x = \"\$(@)\"", "@m a @", "x = a ? @ : -@"]
+    statements = [replace(place, "@m" => "@m", r"@(?!m)" => float) for place in places for float in floats]
+    @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements).different == 0
+    generator = MersenneTwister(713)
+    digits(count) = String(rand(generator, collect("0123456789abcdefABCDEF"), count))
+    random_floats = ["x = 0x$(digits(rand(generator, 1:20))).$(digits(rand(generator, 0:20)))p$(rand(generator, (rand(generator, -1160:1010), rand(generator, -60:60))))" for _ in 1:400]
+    @test compare_statements(random_floats).different == compare_statements(random_floats).stricter == 0
+    wrong = ["0x1.8", "0x1p", "0xp3", "0x.p3", "0x1p3x", "0x1p3f0", "0x1p3.5", "0x1p2000", "0x1_p3", "0x1__0p3", "0x1p3_", "0x1p+", "0b1p3", "0o1p3", "0x1.8.8p3", "0x1p3p3"]
+    @test compare_statements("x = $float" for float in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
+    # `:true` is `:(true)`, which is the value `true`.
+    places = ["x = @", "x = f(@, a)", "x = [@, 1]", "x = a ? @ : 1", "x = a == @", "x = !@", "x = a[@]", "x = (@, a)", "x = (; b = @)", "x = \"\$(@)\"", "a && return @", "x = a:(@)", "x = @:a", "x = @.a"]
+    statements = [replace(place, "@" => value) for place in places for value in (":true", ":false")]
+    @test compare_statements(statements) == (; accepted = length(statements), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in statements) == (; accepted = length(statements), different = 0)
+    @test compare_statements(["x = :true(1)", "x = : true", "x = quote\n f(:true)\nend"]).accepted == 0
+    # A `\`` is a letter in a text and in a character. The text of the program keeps the `\`.
+    places = ["x = \"a\\`b\\`\"", "x = \"\"\"\n    \\`a\\`\n    \"\"\"", "x = \"\\`\$(a)\\`\"", "x = '\\`'", "x = ['\\`', \"\\`\"]", "@m \"\\`\""]
+    @test compare_statements(places) == (; accepted = length(places), rejected = 0, stricter = 0, different = 0)
+    described = ["\"\"\"Gives the \\`value\\`\"\"\"\nstruct A\n value::Int\nend", "\"Gives the \\`value\\`\"\nf(x) = x", "struct A\n \"the \\`value\\`\"\n value::Int\nend"]
+    @test compare_readers(described) == (; accepted = length(described), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed([described; ["function f(a)\n $place\n return x\nend" for place in places]]) == (; accepted = length(described) + length(places), different = 0)
+    # A local function with a name can have a `@noinline`.
+    locals = ["@noinline function g(b)\n  error(b)\n end", "@noinline g(b) = error(b)", "@noinline g(b::Int)::Int = 1", "if a\n  @noinline g(b) = b\n end", "@noinline function g()\n  @noinline h() = 1\n  return h()\n end"]
+    @test compare_statements(locals) == (; accepted = length(locals), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in locals) == (; accepted = length(locals), different = 0)
+    wrong = ["@noinline function (b)\n  return b\n end", "@noinline\ng(b) = b", "x = @noinline g(b) = b", "@noinline b -> b", "@noinline g(1)"]
+    @test compare_statements(wrong).accepted == compare_statements(wrong).different == 0
+    # Behind a name in a text, a sign such as `→` ends the name. Julia refuses other signs there, such as `—`, and each letter that a name can have.
+    texts = [replace(place, "#" => letter) for letter in ("→", "…", "·", "«", "±", "≤", "∈", "\u300c") for place in ("x = \"\$a#\"", "x = \"#\$a# \$(a)#\$b\"", "x = \"\"\"\n    \$a#\n    \"\"\"", "x = `ls \$a#`")]
+    @test compare_statements(texts).different == 0
+    @test compare_statements(filter(!contains('`'), texts)) == (; accepted = 24, rejected = 0, stricter = 0, different = 0)
+    @test compare_printed("function f(a)\n $text\n return x\nend" for text in texts).different == 0
+    @test compare_statements("x = \"\$a$letter\"" for letter in ("é", "π", "′", "°", "😀", "—", "\u3002")).accepted == 0
+    # The other keywords of a call are a value.
+    uses = ["options", "options[:a]", "options.a", "(options, 1)", "(; options)", "(; options, b = options)", "g(; options, options...)", "g(options...)", "[name for (name, value) in options]", "options::Any",
+            "map(options -> options + 1, a)", "() -> options", "length(options) + length(options, 1)", "-options", "a + options * 2", "\"a\$options \$(options)\"", "@isdefined(options)", "options ? options : 1"]
+    methods = ["function f(a; options...)\n return $use\nend" for use in uses]
+    @test compare_readers(methods) == (; accepted = length(uses), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed(methods) == (; accepted = length(uses), different = 0)
     # A `~` stands before one value.
     places = ["x = ~a", "x = a == ~b", "x = a * ~b + c", "x = -~a", "x = ~~a", "x = !~a", "x = ~a^2", "x = ~f(a)[1]", "x = [a, ~b]", "x = [a ~b]", "x = f(a, ~b)", "x = a ~ b", "x = a ~b", "x = a~b", "x = ~(a)", "x = ~(a, b)", "x = (~)(a)",
               "x = ~a ? b : c", "x = ~a:b", "x = ~[a]", "~a", "x = .~a", "x = a .~ b", "x = ~a.b", "x = a && ~b", "x ~= a", "x = ~", "x = ~ a", "x = [~a ~b]", "x = [\"a\",~\"b\"]", "x = ~a::Int", "x = ~-1", "x = ~1", "return ~a", "x = ~(a...)", "x = (~)(a...)", "x = f(~a...)", "x = f(a, b... ~ c)", "x = ~(a, b...)", "x = ~(a;)", "x = ~()", "x = .~(a)", "x = (~).(a)", "x = (~).(a, b)", "x = [a ~ b]", "x = [a~b]", "x = [a .~b]", "x = [a ~b c]", "x = [(a ~b)]", "x = [f(a ~b)]", "x = [a ~b; c -~a]", "x = [a + b ~b]", "x = [a == b ~c]", "x = [a\n~b]", "x = Int[a ~b]", "x = a[b ~c]", "x = a ~ b...", "x = ~(a..., b)", "@m a ~b", "@m a ~ b", "x = @async a ~b"]
@@ -447,7 +526,7 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
     tuples = ["function f(x::Vector{Int})\n Tuple(x)\nend", "function f(x::Vector{Int})\n g = function (y)\n  h(y)\n  Tuple(x)\n end\n return g\nend", "function f(x::Vector{Int})\n if h(x)\n  Tuple(x)\n end\nend"]
     @test map(find_printer_fault, tuples) == [nothing, nothing, nothing]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
-    @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
+    @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))", "\$isa", "\$(isa)", "\$( (isa))"))) == (; accepted = 1, rejected = 2, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
     # Julia ends a condition behind a quoted operator, and the call after it is the first statement of the block. The rule holds for no other place and hides no other error.
@@ -493,4 +572,12 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
              "(@atomic x.a), y = 1, 2", "@inbounds @atomic x.a", "@atomic @inbounds x.a", "f(@atomic x.a = 1)", "@atomic x.a::Int", "z = @atomic :release x.a", "@atomic :acquire x.a = 1", "@atomic :unordered x.a += 1", "z = @atomic :not_atomic x.a", "z = @atomic :other x.a",
              "@atomicswap x.a", "@atomicswap x.a += 1", "@atomicswap x = 1", "@atomicswap", "z = @atomicswap :unordered x.a = 1", "z = @atomic :acquire", "z = @atomic(:acquire, x.a, 1)"]
     @test compare_readers("function f(x, y)\n $use\n return x\nend" for use in wrong) == (; accepted = 0, rejected = length(wrong), stricter = 0, different = 0)
+end
+
+@testset "the letters that can stand behind a name in a text are those of Julia" begin
+    ends_name(letter) = Base.JuliaSyntax.Tokenize.is_operator_start_char(letter) || Base.JuliaSyntax.Tokenize.is_never_id_char(letter)
+    letters = [Char(code) for code in [0x80:0xff; 0x2000:0x2bff; 0x3000:0x303f]]
+    @test filter(letter -> Compiler.is_sign_letter(string(letter), 1) != ends_name(letter), letters) == []
+    @test filter(letter -> Compiler.is_sign_letter(string(letter), 1) && !ends_name(letter), [Char(code) for code in [0x100:0xd7ff; 0xe000:0x10ffff]]) == []
+    @test !any(text -> Compiler.is_sign_letter(text, 1), ["\xe2\x86", "\xe2", "\xc2", "\x86", "a", ""])
 end

@@ -1,0 +1,146 @@
+# The tests that an error stops: the store has them for each program with an error, and `branches` reads them there.
+
+const STOPPED_PROGRAM = "function half(x::Int)\n    return div(x, 2)\nend\n\nfunction third(x::Int)\n    return div(x, 3)\nend\n\nfunction test_half()\n    return half(4) == 2\nend\n\nfunction test_third()\n    return third(9) == 3\nend\n"
+const BROKEN_HALF = "function half(x::Int)\n    return missing_name\nend"
+const GOOD_HALF = "function half(x::Int)\n    return div(x + 0, 2)\nend"
+
+# The name of a test, whose slot in the store has a number in place of the name.
+function read_test_name(store::Store, slot::String)::String
+    statement = prepare_statement(store.database, "SELECT names.text FROM changes JOIN texts AS names ON names.number = version WHERE part = ? AND thing = (SELECT number FROM texts WHERE text = ?) ORDER BY program DESC LIMIT 1")
+    bind_number!(statement, 1, PART_NAME)
+    bind_text!(statement, 2, get_text_part(slot, 1, ncodeunits(slot) - 2))
+    if !next_row!(statement)
+        error(combine_texts(["no name of ", slot]))
+    end
+    return read_text_column(statement, 1)
+end
+
+# The names of the stopped tests that the store has for the newest program of a branch, in their order, or "no row".
+function read_stopped_names(server::TestServer, branch::String)::String
+    store = open_test_store(server)
+    statement = prepare_statement(store.database, "SELECT tests FROM stopped_tests WHERE program = (SELECT program FROM branches WHERE name = ?)")
+    bind_text!(statement, 1, branch)
+    text = "no row"
+    if next_row!(statement)
+        names = String[]
+        for number in read_numbers_column(statement, 1)
+            push!(names, read_test_name(store, read_text(store, number)))
+        end
+        text = join_texts(names, " ")
+    end
+    disconnect_store!(store)
+    return text
+end
+
+# How many tests of `main` do not pass, as `branches` says it. The branch `main` is the only one.
+function show_stopped_count(server::TestServer)::String
+    return make_number_text(read_number_field(ask_server(server, ["branches"]), "not_passed"))
+end
+
+function change_stopped_store(server::TestServer, command::String)
+    store = open_test_store(server)
+    start_writing!(store)
+    run_commands!(store.database, command)
+    end_writing!(store)
+    disconnect_store!(store)
+end
+
+function make_stopped_server()::TestServer
+    server = make_test_server()
+    change_good(server, "main", "set", ["main.gl"], STOPPED_PROGRAM)
+    return server
+end
+
+# Each command that makes a program with an error writes the row of this program. A program without an error has no row.
+function test_row_of_each_change()
+    declares(outside_effect)
+    server = make_stopped_server()
+    check_text(read_stopped_names(server, "main"), "no row")
+    # An error that no test reaches has a row without a test.
+    change_main(server, "set", String[], "function lone()\n    return missing_name\nend")
+    check_text(read_stopped_names(server, "main"), "")
+    change_main(server, "rename", ["lone", "test_lone"], "")
+    check_text(read_stopped_names(server, "main"), "test_lone")
+    change_main(server, "delete", ["test_lone"], "")
+    check_text(read_stopped_names(server, "main"), "no row")
+    change_main(server, "set", String[], BROKEN_HALF)
+    check_text(read_stopped_names(server, "main"), "test_half")
+    ask_good(server, ["branch", "agent", "main"], "")
+    check_text(read_stopped_names(server, "agent"), "test_half")
+    change_branch(server, "agent", "set", String[], "function third(x::Int)\n    return missing_name\nend")
+    check_text(read_stopped_names(server, "agent"), "test_half test_third")
+    # Both branches have a change, so the merge makes a new program.
+    change_main(server, "set", String[], "const A = 1")
+    check_text(read_stopped_names(server, "main"), "test_half")
+    ask_good(server, ["merge", "agent", "main"], "")
+    check_text(read_stopped_names(server, "main"), "test_half test_third")
+    change_main(server, "set", String[], combine_texts([GOOD_HALF, "\n\nfunction third(x::Int)\n    return div(x, 3)\nend"]))
+    check_text(read_stopped_names(server, "main"), "no row")
+    change_main(server, "delete", ["third"], "")
+    check_text(read_stopped_names(server, "main"), "test_third")
+    end_test_server(server)
+    return true
+end
+
+# 2,000 functions, each with a call of `read_cell` and of a function before it, and a test of each of the last ten.
+function make_large_stopped_program()::String
+    parts = ["function read_cell(x::Int)::Int\n    return x\nend\n\nfunction draw_0(x::Int)::Int\n    return x\nend\n"]
+    for index in 1:2000
+        number = make_number_text(index)
+        push!(parts, combine_texts(["\nfunction draw_", number, "(x::Int)::Int\n    return read_cell(x) + draw_", make_number_text(div(index, 2)), "(x)\nend\n"]))
+        if index > 1990
+            push!(parts, combine_texts(["\nfunction test_draw_", number, "()\n    return draw_", number, "(1) > 0\nend\n"]))
+        end
+    end
+    return combine_texts(parts)
+end
+
+# The edit that makes the error writes the row also when the error stops a large program, and the next `branches` reads it.
+function test_row_of_a_large_program()
+    declares(outside_effect)
+    server = make_test_server()
+    change_good(server, "main", "set", ["main.gl"], make_large_stopped_program())
+    check_text(read_stopped_names(server, "main"), "no row")
+    change_main(server, "set", String[], "function read_cell(x::Int)::Int\n    return missing_name\nend")
+    names = String[]
+    for index in 1991:2000
+        push!(names, combine_texts(["test_draw_", make_number_text(index)]))
+    end
+    check_text(read_stopped_names(server, "main"), join_texts(names, " "))
+    check_text(show_stopped_count(server), "10")
+    end_test_server(server)
+    return true
+end
+
+# `branches` takes the row of the store and makes no search for the callers of an error. Without a row that fits, it searches one time and writes the row.
+function test_branches_read_the_row()
+    declares(outside_effect)
+    server = make_stopped_server()
+    change_main(server, "set", String[], BROKEN_HALF)
+    check_text(show_stopped_count(server), "1")
+    change_stopped_store(server, "UPDATE stopped_tests SET tests = x''")
+    check_text(show_stopped_count(server), "0")
+    for command in ["DELETE FROM stopped_tests", "UPDATE stopped_tests SET tests = x'', server = server + 1", "UPDATE stopped_tests SET tests = x'', check_number = check_number + 1"]
+        change_stopped_store(server, command)
+        check_text(show_stopped_count(server), "1")
+        check_text(read_stopped_names(server, "main"), "test_half")
+    end
+    end_test_server(server)
+    return true
+end
+
+# A row goes away with its program.
+function test_collect_deletes_rows()
+    declares(outside_effect)
+    server = make_stopped_server()
+    change_main(server, "set", String[], BROKEN_HALF)
+    ask_good(server, ["branch", "agent", "main"], "")
+    change_branch(server, "agent", "set", String[], "function third(x::Int)\n    return missing_name\nend")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM stopped_tests")), "2")
+    ask_good(server, ["delete-branch", "agent"], "")
+    ask_good(server, ["collect"], "")
+    check_text(make_number_text(count_in_store(server, "SELECT COUNT(*) FROM stopped_tests WHERE program NOT IN (SELECT number FROM programs)")), "0")
+    check_text(read_stopped_names(server, "main"), "test_half")
+    end_test_server(server)
+    return true
+end

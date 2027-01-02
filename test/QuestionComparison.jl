@@ -82,9 +82,25 @@ end
 describe_question(program, number) = (question = program.questions[number]; (question.kind, get_name(program, question)))
 
 """
+The questions of the circle of a question, or none when its answer is in no circle. The first question of a circle reads the others, and each other one reads the first, and each of them can be the
+first. So a read is in the same circle when it reads the question too, or when one of its reads in a circle does.
+"""
+function find_circle(program, number)
+    is_in_circle(number) = program.questions[number].is_in_circle
+    find_reads(number) = filter(is_in_circle, program.questions[number].reads[1:2:end])
+    comes_back(read, number) = number in find_reads(read) || any(other -> number in find_reads(other), find_reads(read))
+    circle = is_in_circle(number) ? [number] : Int[]
+    for member in circle
+        append!(circle, unique(filter(read -> !(read in circle) && comes_back(read, member), find_reads(member))))
+    end
+    return circle
+end
+
+"""
 The answer to each question that the definitions of a program and their code need, and the summary and each fact of each function, with the
 questions that it read. The code needs that of each slot that it calls, and the compiler makes some of them, such as `select f(T)`. The numbers of the
-sets of compiler functions are different in each program, so such a set has the names of its functions.
+sets of compiler functions are different in each program, so such a set has the names of its functions. The reads inside a circle depend on the order of the questions
+(`connect_circle!`), so an answer in a circle has the members of its circle in their place.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -106,7 +122,8 @@ function collect_answers(questions)
         reads = question.reads[1:2:end]
         answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
-        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
+        circle = find_circle(program, number)
+        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, setdiff(reads, circle))), Set(map(describe_read, circle)))
         append!(waiting, reads)
         question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
@@ -799,4 +816,177 @@ function count_lost_codes(program)
     is_lost(question) = question.kind == Compiler.ASK_TREE && question.answer != 0 && isempty(program.answers.texts[question.answer]) &&
                         Compiler.is_exact_slot(program.names, question.name) && Compiler.names_lost_type(program, question.name)
     return count(is_lost, program.questions)
+end
+
+# The program around the struct `Disc`, which reads each part of its definition: the kind, the supertype, the type parameters, the fields, and the place of a field.
+const DISC_USES = """
+    abstract type Shape
+    end
+
+    abstract type Round <: Shape
+    end
+
+    struct Ring <: Round
+        wide::Int
+    end
+
+    struct Box
+        disc::Disc
+        count::Int
+    end
+
+    struct Holder{S}
+        item::S
+    end
+
+    make_none() = Disc()
+    make_one() = Disc(1)
+    make_two() = Disc(1, "a")
+    make_three() = Disc(1, "a", true)
+    make_from(values) = Disc(values...)
+    make_text() = Disc("a")
+    Disc(ring::Ring) = Disc(ring.wide)
+
+    read_size(disc::Disc) = disc.size
+    read_name(disc::Disc) = disc.name
+    read_open(value) = value.size
+    read_by_name(disc::Disc, name::Symbol) = getfield(disc, name)
+    read_by_number(disc::Disc, number::Int) = getfield(disc, number)
+    read_first(disc::Disc) = getfield(disc, 1)
+    read_box(box::Box) = box.disc.size + box.count
+    read_all(discs::Vector{Disc}) = sum(disc -> disc.size, discs)
+
+    function write_size(disc::Disc)
+        disc.size = 2
+        return disc
+    end
+
+    function write_open(value)
+        value.size = 2
+        return 1
+    end
+
+    choose(shape::Shape) = 1
+    choose(round::Round) = 2
+    choose(value) = "other"
+    choose_disc(disc::Disc) = choose(disc)
+    choose_round(round::Round) = choose(round)
+    choose_shape(shape::Shape) = choose(shape)
+    get_kind(::Type{<:Ring}) = 1
+    get_kind(::Type{<:Disc}) = "disc"
+    get_kind(::Type{<:Holder}) = true
+    get_disc_kind() = get_kind(Disc)
+    choose_each(values::Vector{Any}) = Any[choose(value) for value in values]
+    call_choose() = choose(Disc(1))
+    take_shapes(shapes::Vector{Shape}) = length(shapes)
+    push_disc(shapes::Vector{Shape}) = push!(shapes, Disc(1))
+
+    is_changing(disc::Disc) = ismutable(disc)
+    is_changing_type() = ismutabletype(Disc)
+    is_plain(disc::Disc) = isbits(disc)
+    is_shape(disc::Disc) = disc isa Shape
+    is_same(disc::Disc, other::Disc) = disc === other
+    is_equal(disc::Disc, other::Disc) = disc == other
+    is_union(value::Union{Nothing,Disc}) = value === nothing
+    get_names() = fieldnames(Disc)
+    get_count() = fieldcount(Disc)
+    has_size() = hasfield(Disc, :size)
+    get_parent() = supertype(Disc)
+
+    hold(disc::Disc) = Holder(disc)
+    hold_one() = Holder(Disc(1)).item
+    print_one(disc::Disc) = string(disc)
+    make_reader(disc::Disc) = () -> disc.size
+    read_exact(value::V) where {V <: Shape} = value.size
+    call_exact() = read_exact(Disc(1))
+    call_number() = read_one(1)
+    read_one(number::Int) = number + 1
+    """
+
+# The fields that `Disc` can have. An edit of its type gives a field the next one of its types.
+const DISC_FIELDS = ["size" => ["Int", "Float64", "Any"], "name" => ["String", "Symbol"], "is_full" => ["Bool"], "ring" => ["Ring", "Shape", "Any"], "parts" => ["Vector{Int}", "Vector{Shape}"], "item" => ["T", "Vector{T}"]]
+const DISC_SUPERTYPES = ["", " <: Shape", " <: Round"]
+const DISC_PARAMETERS = ["", "{T}", "{T <: Number}", "{T, S}"]
+const DISC_CONSTRUCTORS = ["", "    Disc() = new()\n", "    Disc(size::Int) = new(size)\n"]
+
+# The ways to change `Disc`. The last two change the methods around it: a new method takes a `Disc`, or it goes away.
+const DISC_CHANGES = (:first_field, :middle_field, :last_field, :field_type, :no_field, :field_order, :supertype, :parameters, :is_mutable, :constructor, :method)
+const DISC_METHODS = ["", "choose(disc::Disc) = disc", "read_one(disc::Disc) = disc", "read_open(disc::Disc) = 1", "get_kind(::Type{<:Round}) = :round", "get_kind(::Type{Disc}) = 3", "choose(disc::Disc) = disc\nread_one(disc::Disc) = 1"]
+
+"The definition of a struct `Disc` in parts."
+mutable struct DiscForm
+    fields::Vector{Pair{String,Int}}         # the name of a field and the number of its type
+    supertype::String
+    parameters::String
+    is_mutable::Bool
+    constructor::String
+    methods::String
+end
+
+function write_disc(form)
+    types = Dict(DISC_FIELDS)
+    fields = join("    $name::$(types[name][place])\n" for (name, place) in form.fields)
+    return "$(form.is_mutable ? "mutable " : "")struct Disc$(form.parameters)$(form.supertype)\n$fields$(form.constructor)end\n$(form.methods)\n"
+end
+
+"Change a struct in one of the ways of `DISC_CHANGES`. Return whether it has another definition."
+function change_disc!(random, form, change)
+    last_text = write_disc(form)
+    (; fields) = form
+    missing_names = setdiff(map(first, DISC_FIELDS), map(first, fields), isempty(form.parameters) ? ["item"] : String[])
+    if change in (:first_field, :middle_field, :last_field)
+        isempty(missing_names) && return false
+        change == :middle_field && length(fields) < 2 && return false
+        place = change == :first_field ? 1 : change == :last_field ? length(fields) + 1 : rand(random, 2:length(fields))
+        insert!(fields, place, rand(random, missing_names) => 1)
+    elseif change == :field_type
+        isempty(fields) && return false
+        place = rand(random, eachindex(fields))
+        name, type = fields[place]
+        fields[place] = name => mod1(type + 1, length(Dict(DISC_FIELDS)[name]))
+    elseif change == :no_field
+        isempty(fields) || deleteat!(fields, rand(random, eachindex(fields)))
+    elseif change == :field_order
+        form.fields = shuffle(random, fields)
+    elseif change == :supertype
+        form.supertype = rand(random, DISC_SUPERTYPES)
+    elseif change == :parameters
+        form.parameters = rand(random, DISC_PARAMETERS)
+        isempty(form.parameters) && filter!(field -> first(field) != "item", fields)
+    elseif change == :is_mutable
+        form.is_mutable = !form.is_mutable
+    elseif change == :constructor
+        form.constructor = rand(random, DISC_CONSTRUCTORS)
+    else
+        form.methods = rand(random, DISC_METHODS)
+    end
+    return write_disc(form) != last_text
+end
+
+"""
+Make random edits of the struct `Disc`. Each one changes one part of its definition, or a method that takes it. After each edit, compare each answer and its record with those of an empty program. Return how many
+answers were compared, how many edits gave a difference, and for each way how many edits took it.
+"""
+function compare_struct_edits(random, edit_count)
+    form = DiscForm(["size" => 1], " <: Shape", "", false, "", "")
+    make_known() = Giulia.Program(Dict{String,Giulia.Definition}(get_slot(definition) => definition for definition in read_definitions(DISC_USES * write_disc(form))))
+    questions, answers, different = Giulia.Questions(), 0, 0
+    counts = Dict(change => 0 for change in DISC_CHANGES)
+    set_copy_limit!(questions, "")
+    Giulia.set_program!(questions, make_known())
+    compare_answers(questions, "")
+    edits = 0
+    while edits < edit_count
+        last_text, change = write_disc(form), rand(random, DISC_CHANGES)
+        change_disc!(random, form, change) || continue
+        edits += 1
+        counts[change] += 1
+        Giulia.set_program!(questions, make_known())
+        compared = compare_answers(questions, "")
+        compared.different == 0 || println("The last edit is from\n", last_text, "\nto\n", write_disc(form))
+        answers += compared.answers
+        different += compared.different
+    end
+    free_questions!(questions)
+    return (; answers, different, counts...)
 end

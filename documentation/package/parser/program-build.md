@@ -61,4 +61,5 @@ calls `build_program`, the program calls the hook before the build starts and th
 ## The tests
 
 [ProgramBuildTest.jl](../../../test/ProgramBuildTest.jl) runs [a program](../../../test/SelfBuildingProgram.gl) that adds 1 to its number and writes its own file: the runs print 0, 1, 2 and 3, and the file does not grow. The other checks are
-the builds that fail, two builds in one run, the bytes of `giulia build`, and the new code, the edit and the change in a file that a program wrote.
+the builds that fail, two builds in one run, the bytes of `giulia build`, and the new code, the edit and the change in a file that a program wrote. [ProgramBranchTest.jl](../../../test/ProgramBranchTest.jl) runs the same
+program and checks the branch of each next version: after an edit of a person, for a file from `main`, after the delete of the branch, and for two files with the same bytes.

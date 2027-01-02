@@ -701,17 +701,25 @@ function test_checker_reads_the_limit_of_a_type_parameter()
 end
 
 function test_checker_finds_a_type_parameter_that_a_call_can_leave_without_a_type()
-    lost = "1: a call can leave T without a type, and this place uses it"
-    return find_first_wrong_own_error([
+    lost = "1: a call can leave T without a type, and this place uses it, so the run can stop there; `@isdefined(T)` says whether it has one"
+    cases = [
         OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return T[] end", "f(Any)", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,T}}) where {T} return T[] end", "f(Vector{Union{Nothing,#1}})", lost),
         OwnErrorCase("function f(items::Vector{Union{Nothing,Vector{T}}}) where {T} return T[] end", "f(Vector{Union{Nothing,Vector{#1}}})", ""),
         OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return item end", "f(Any)", ""),
+        OwnErrorCase("function f(item::Union{Nothing,T}) where {T} return @isdefined(T) ? T : Int end", "f(Any)", ""),
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end", "f(Type{Union{Nothing,#1}})", lost),
         # A second method takes exactly the calls that give T no type.
         OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Nothing}) return Int end", "f(Type{Union{Nothing,#1}})", ""),
-        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost),
-        # The method itself is no second method for a T that only a keyword names.
+        OwnErrorCase("function f(::Type{Union{Nothing,T}}) where {T} return T end\nfunction f(::Type{Int}) return Int end", "f(Type{Union{Nothing,#1}})", lost)]
+    for entry in cases
+        text = combine_texts([make_generic_definitions(), entry.text])
+        if find_errors_of_slot(text, entry.slot) != "" || find_warnings_of_slot(text, entry.slot) != entry.errors
+            return false
+        end
+    end
+    return find_first_wrong_own_error([
+        # The method itself is no second method for a T that only a keyword names. Julia gives T a type there, so this is an error.
         OwnErrorCase("function f(item::Int; size::T = 1) where {T} return T[] end", "f(Int)",
                      "1: the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;`")]) == ""
 end
@@ -1627,6 +1635,24 @@ function test_checker_refuses_an_open_value_without_a_test_with_isa()
                                        " Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 7, message),
         make_error_case(combine_texts(["function f(x::Union{Int,Nothing})\n x === nothing && return \"\"\n y = \"\"\n try\n y = \"a\"\n catch\n",
                                        " x = nothing\n finally\n Ptr{UInt8}(x)\n end\n return y\nend"]), "f(Union{Nothing,Int})", 9, message)]
+    return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
+end
+
+# Behind an `if` that tests a variable, the variable has the type of both paths, and never a wider one than before the `if`: two structs of a union have only `Any` above both.
+function test_checker_gives_a_variable_its_union_behind_a_test()
+    describe_type(type) = combine_texts(["Ptr{UInt8} needs a value of an exact type, x gives ", type, "; test it with `isa` first"])
+    union = describe_type("Union{Box,Circle}")
+    cases = [
+        make_error_case("function f(x::Union{Box,Circle})\n if x isa Box\n  print(1)\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 5, union),
+        make_error_case("function f(x::Union{Box,Circle})\n if x isa Box\n  print(1)\n else\n  print(2)\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 7, union),
+        make_error_case("function f(x::Union{Box,Circle})\n x isa Box && print(1)\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle})", 3, union),
+        make_error_case("function f(x::Union{Box,Circle})\n while true\n  if x isa Box\n   print(1)\n  end\n  return Ptr{UInt8}(x)\n end\nend", "f(Union{Box,Circle})", 6, union),
+        make_error_case("function f(x::Union{Box,Circle,Int})\n if x isa Box\n  print(1)\n elseif x isa Int\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Circle,Int})", 7, describe_type("Shape")),
+        make_error_case("function f(x)\n if x isa Box\n  print(1)\n elseif !(x isa Circle)\n  return 0\n end\n return Ptr{UInt8}(x)\nend", "f(Any)", 7, describe_type("Shape")),
+        # Only two of the three structs are left, but the compiler keeps no smaller union: the whole type of `x` is wider than these two, and never wider than before the `if`.
+        make_error_case("struct Ring\n size::Int\nend\nfunction f(x::Union{Box,Circle,Ring})\n if x isa Ring\n  print(1)\n elseif x isa Box\n  return 0\n end\n return Ptr{UInt8}(x)\nend",
+                        "f(Union{Box,Circle,Ring})", 7, describe_type("Union{Box,Circle,Ring}")),
+        make_error_case("struct Ring\n size::Int\nend\nfunction f(x::Union{Box,Ring})\n if x isa Ring\n  print(1)\n end\n return Ptr{UInt8}(x)\nend", "f(Union{Box,Ring})", 5, describe_type("Union{Box,Ring}"))]
     return find_first_wrong_case(add_text_before(make_round_shapes_text(), cases)) == ""
 end
 
@@ -5540,7 +5566,7 @@ function find_first_wrong_address_statement(statements::Vector{StatementCase})::
     return find_first_wrong_case(cases)
 end
 
-# An address comes only from C, and `===` of two types of addresses is always false.
+# No address comes from a number, and `===` of two types of addresses is always false.
 function test_checker_finds_the_errors_of_the_operators_of_addresses()
     return find_first_wrong_address_statement([
         StatementCase("y = p === C_NULL", "`===` finds a Ptr{Int32} and a Ptr{Nothing} always different; write `==` to compare the two addresses"),
@@ -5556,8 +5582,8 @@ end
 function test_checker_finds_the_errors_of_the_types_of_addresses()
     rule = make_address_rule()
     return find_first_wrong_address_statement([
-        StatementCase("y = Ptr{UInt8}(x)", "Ptr{UInt8} needs another address, x gives Int; an address comes only from C, and a call of C takes an array or a text itself"),
-        StatementCase("y = Ptr{Int}(v)", "Ptr{Int} needs another address, v gives Vector{Int}; an address comes only from C, and a call of C takes an array or a text itself"),
+        StatementCase("y = Ptr{UInt8}(x)", "Ptr{UInt8} needs another address, x gives Int; the address of an array is `pointer(items)`, and a call of C takes an array or a text itself"),
+        StatementCase("y = Ptr{Int}(v)", "Ptr{Int} needs another address, v gives Vector{Int}; the address of an array is `pointer(items)`, and a call of C takes an array or a text itself"),
         StatementCase("y = Ptr{UInt8}(a)", "Ptr{UInt8} needs a value of an exact type, a gives Any; test it with `isa` first"),
         StatementCase("y = Ptr{Nobody}[]", "there is no type Nobody"),
         StatementCase("y = Ptr{Table}(p)", combine_texts(["Table is no type of a value of C; ", rule])),

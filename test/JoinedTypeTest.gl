@@ -56,7 +56,11 @@ function list_orders(types::Vector{String})::Vector{Vector{String}}
             end
         end
         for order in list_orders(others)
-            push!(orders, append!([types[place]], order))
+            whole = [types[place]]
+            for type in order
+                push!(whole, type)
+            end
+            push!(orders, whole)
         end
     end
     return orders

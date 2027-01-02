@@ -295,8 +295,10 @@ function test_what_run_takes_and_refuses()
                  RunEdit("State(0, 2)", "State(0, 3)", "\"changed\": []"),
                  # The places in memory are the same here, but the values would change their meaning.
                  RunEdit("position::Int\n    speed", "speed::Int\n    position", OTHER_STATE),
-                 RunEdit("return 0", "return false", "\"refused\": \"advance(State) can not run, because wrap(Int) has an error\""),
-                 RunEdit("function advance(state::State)", "function advance(state::State)\n    if true\n        return 1\n    end", "\"refused\": \"advance(State) has an error\""),
+                 RunEdit("return 0", "return missing_name", "\"refused\": \"advance(State) can not run, because wrap(Int) has an error\""),
+                 RunEdit("function advance(state::State)", "function advance(state::State)\n    if true\n        return missing_name\n    end", "\"refused\": \"advance(State) has an error\""),
+                 RunEdit("function advance(state::State)", "function advance(state::State)\n    if true\n        return 1\n    end",
+                         "\"refused\": \"advance(State) gives Any and not State; write `::State` behind its arguments\""),
                  RunEdit("return State(wrap(state.position + state.speed), state.speed)", "return state.speed", "\"refused\": \"advance(State) gives Int and not State\""),
                  RunEdit("make_state()\n    return State(0, 2)", "make_state()\n    return 0", "\"changed\": []"),
                  RunEdit("advance(state::State)\n    return State(wrap(state.position + state.speed), state.speed)", "advance(state::State)\n    return Any[state][1]",
@@ -612,7 +614,7 @@ function test_refused_starts_of_run()
     server = start_test_server()
     check_refusal(send_request(server, ["run", "main"], ""), "the program has no make_state()") || error("a run without a state")
     check_refusal(send_request(server, ["run", "nobody"], ""), "there is no branch nobody") || error("a run without a branch")
-    set_main(server, replace_text(RUN_PROGRAM, "return 0", "return false"))
+    set_main(server, replace_text(RUN_PROGRAM, "return 0", "return missing_name"))
     check_refusal(send_request(server, ["run", "main"], ""), "advance(State) can not run, because wrap(Int) has an error") || error("a run with an error")
     set_main(server, RUN_PROGRAM)
     for pause in ["x", "-1", "3600001"]

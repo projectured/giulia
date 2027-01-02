@@ -83,7 +83,7 @@ store before the files, in a process of its own ([prepare-store.jl](../../test/p
 
 A new test file that needs the whole server or compiler as a program loads `PreparedStore` and calls `test_programs_after_server`.
 
-**A second store has a program after the merge of the compiler** ([PreparedMerge.jl](../../test/PreparedMerge.jl)), for `RunCodeBuildTest`. It stays in `build/merge-store`, and the run shows it as `the store with the merge: 15.4 s, made with 126 G instructions`.
+**A second store has a program after the merge of the compiler** ([PreparedMerge.jl](../../test/PreparedMerge.jl)), for `RunCodeBuildTest` and `NewValueTest`. It stays in `build/merge-store`, and the run shows it as `the store with the merge: 15.4 s, made with 126 G instructions`.
 It has no limit of its own, because `RunCodeProgramTest` makes the same merge as a person does, and the limit of this file holds for it. Its key has all that the merge reads: the seed of the server, the files beside the program `giulia`
 that `parser/groups` and `parser/compiler-groups` name, the settings and the text of the program. Both stores use [KeptStore.jl](../../test/KeptStore.jl).
 
@@ -115,7 +115,7 @@ again. On 2026-12-31 one such branch needed 555 G instructions with the old seed
 
 **The merge of the compiler into a program and the build of this program are in two files.** `RunCodeProgramTest` has the merge and `RunCodeBuildTest` the build, which starts with a copy of [the second store](#the-prepared-store). On 2027-01-01
 they needed 30 % and 64 % of the limit, and one file with both needed 90 %. Both parts grow with the compiler: on 2026-12-31 the merge needed 138 G for the check of the compiler with its new names, and the build 229 G for the machine code of its 6,600 functions.
-A build with `--safety 0` is not cheaper.
+`NewValueTest` gives its own program to a copy of the same store, so it has no merge either. A build with `--safety 0` is not cheaper.
 
 When a file comes near its limit, make its tests cheaper, move random rounds to the [random comparison](#the-random-comparisons) of the part, or divide the file. Only the owner
 changes a limit, in a commit of its own.
@@ -270,8 +270,11 @@ second of ten parts of the test files, and `proof:1/2 closures` is the first hal
 - **The parts of the test files need about the same seconds.** The longest file goes first, each one to the part with the least seconds. The files with [the prepared store](#the-prepared-store) are in two parts, because the store costs each machine about a minute.
 - **A job has about 5 minutes of tests, and an entry has at most 18 jobs at a time.** GitHub gives the account 20 machines, and other entries and other repositories use some of them. An entry with more work gets 36 jobs, which fill two rounds. GitHub starts jobs in an order of its own, so only the groups put the test files first.
   An entry never has more than 36 jobs. The page of the run has a warning when the tests need more than 10 minutes for each of them. Then the session whose land added the most makes its comparison cheaper.
-- A kind of [comparison/](#the-comparison-with-stock-julia-by-commands) has no parts, so it can need more than 10 minutes alone. The page of the run names the longest job.
+- Of the kinds of [comparison/](#the-comparison-with-stock-julia-by-commands), only `library` has parts, because almost all of its time goes to its rounds. Each other kind is one work, so it can need more than 10 minutes alone.
+  The page of the run names the longest job.
 - GitHub ends a job after 30 minutes, because one machine can be two times slower than another one.
+- **The packages of the system come from the cache of GitHub.** Each job with tests needs LLVM, SQLite, SDL2 and `bubblewrap` ([install-libraries.sh](../../.github/install-libraries.sh)). The first job of a run fills the cache when it has no packages for
+  this version of the machine. When the cache is empty or its packages do not fit, a job downloads them from Ubuntu.
 
 | It starts | What it runs |
 | --- | --- |
@@ -421,8 +424,10 @@ A test file starts with the names of the helper files that it uses, for example
 | `KeptObjects.jl` | the check in stock Julia that the result and the arguments of a call hold only what the summary of the method says, random programs of objects for it, and the check that the machine code of a method takes memory only where the fact "makes nothing" says so, and no more bytes than the facts of the method say |
 | `KeptStore.jl` | a store that a run makes one time before the test files: its key, its lock and the copy for a file |
 | `CompilerMerge.jl` | a program that takes the compiler from the branch `giulia-compiler`, for `RunCodeProgramTest` and for the store with the merge |
-| `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` |
+| `PreparedMerge.jl` | the store with this program after the merge, for `RunCodeBuildTest` and `NewValueTest` |
 | `OpenPartPrograms.jl` | the library and the comparison with stock Julia for the two files about the use of a name of an open value, `OpenPartTest` and `OpenPartTypeTest` |
+| `MadeTypePrograms.jl` | the types, the values and the print of a value with its type for the two files about the types that a run makes, `MadeTypeTest` and `MadeTypeCallTest` |
+| `CalledTypePrograms.jl` | the types, the callers and the comparison with stock Julia for the two files about the call of a type as a value, `CalledTypeTest` and `CalledTypeListTest` |
 | `StepProcess.jl`, `StepSamples.c` | the run process that stops after each instruction, and compares the list of a sample with the calls and the returns that ran |
 | `MemorySearch.c` | a process without a program that leaves the addresses of dead values on the stack and searches. `MemorySearchTest.jl` compiles it with `build_test_process` of `StepProcess.jl` |
 | `SlotComparison.jl` | random methods with type parameters: two of them have one slot when stock Julia finds their types equal |
@@ -674,7 +679,7 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `programs` | 50 edits: a program that runs has the states of Julia | the run process, the layout of values |
 | `agents` | 16 agents at the same time get the answers that each one gets alone. An agent takes back an edit that gives more than two tests no end, because each later test would wait for them | the locks, the store |
 | `collect` | 300 commands: a server that deletes gives the answers of one that keeps all, and each delete leaves the texts, the machine code and the test results of each branch in the store. At the end, a compiler without an answer checks each branch | `collect`, the store |
-| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia, and each form of a random part of a `compare` that a plain model gives | the server in the language, the interface of the store in the compiler, the queries |
+| `servers` | 300 commands: the server in the language gives the answers and the programs of the server in Julia, and each form of a random part of a `compare` that a plain model gives; the stopped tests that the store has for each branch are those of a new search | the server in the language, the interface of the store in the compiler, the queries |
 | `reached` | 4 programs as in `language`: each function that a program runs gives the same result in a program that has only the definitions that `--reached-by` gives for it | what a definition uses, a call that the run selects, `--reached-by`, `merge --with-used` |
 | `reached-edits` | 60 edits of one definition in a random program with tests: when a test gets another result or an error blocks it, `compare --reached-by` with this test has the edit. Half of the tests call their function through a method with type parameters | `--reached-by`, a new input of the compiler |
 | `store` | 300 commands as `servers`, and then 15 small merges in the server in the language alone: the compiler makes no answer that its search finds in the store, and a new store gives each answer of the kept one | the store of the server in the language, the records |
@@ -716,7 +721,8 @@ the files of a runner of GitHub go away. The second line has the sum of what the
 | `queues` | 2,100 series of `push!`, `pop!`, `popfirst!`, `copy` and writes, for 21 types of an element with 0 to 40 bytes, in the settings of `memory`: each array holds what it holds in stock Julia | the arrays in the run process, the search |
 | `questions` | 75 edits, of which some make and break cycles of calls, some change a field of an argument, some give a method a declaration, or a method or a function a set of restrictions, and some change the condition of a struct: each kept answer is equal to a new one, the rule of a set agrees with the facts of its method, the steps that can break the condition agree with the text of the method, each method that a call can select has the facts of the set of its function, the depth of the calls of each method and the bytes that a call makes are those of a second search through the calls, the code of a method with exact types selects no method and makes no box, and each summary stays the same when the functions get other names | the questions of the compiler, what an answer reads, the facts of a method, the sets of restrictions |
 | `circles` | 200 programs of one function with several methods, a call of it with values of open types, and two functions that call it, each after eight histories of one to five edits that make and break circles of calls: the functions have the errors of a new program with the same text, in each order of the answers; and with other names of the types, the same functions have an error | the search for the answers of the compiler, the errors of a circle |
-| `lost-types` | 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one | the questions of the compiler about a type that is gone |
+| `lost-types` | 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one. For an answer in a circle, the reads outside of the circle and the members of the circle are equal, because the reads inside of it depend on the order of the questions | the questions of the compiler about a type that is gone |
+| `struct-edits` | 25 edits of a struct that methods, structs and unions of the program name. An edit adds a field at the start, in the middle or at the end, gives a field another type, takes one away, or changes the order of the fields, the supertype, the type parameters, the constructor, or whether the struct can change. Some edits add or take away a method with the struct in its signature: each kept answer is equal to a new one | the questions of the compiler about a type |
 | `binder` | 1,500 edits: each name keeps its thing | the binder, the commands |
 | `merges` | 1,000 edits, merges and edits from older programs: each part has the version that the rules say. An edit from an older program gives what the merge of the same edit gives. Some merges join two structs of one name, or methods whose types get the same name in two branches | the merge, the binder |
 | `loads` | 200 edits: the files for git give the same program again, whatever program was there before | `save`, `load`, the files of a program |
@@ -762,6 +768,7 @@ julia --project=comparison comparison/compare.jl language 1 --seed 1007  # one r
 julia --project=comparison comparison/compare.jl --time 2400             # each kind for its part of 2,400 s, with at least one round
 julia --project=comparison comparison/compare.jl reader --time 300 --processes 3  # in three processes, each one with a server and seeds of its own; only the first one runs the chosen programs
 julia --project=comparison comparison/compare.jl reader --land --processes 3  # the rounds of a land, which are the same ones in each run
+julia --project=comparison comparison/compare.jl library --land --processes 3 --part 1/2  # one half of these rounds; only the first part runs the chosen programs
 julia --project=comparison comparison/compare.jl julia-tests             # the tests of Julia: 20 to 45 minutes with 2 cores by an estimate, and 3 GB
 julia --project=comparison comparison/compare.jl julia-tests --only core:3153  # one check of core.jl, with its program and the answer of Giulia
 ```
@@ -773,7 +780,7 @@ julia --project=comparison comparison/compare.jl julia-tests --only core:3153  #
 | `printer` | the texts of the compiler, of the programs of the language, and of each layout at each place | 60 random programs and 1,260 texts with another layout: the reader and the parser of Julia read the same program from the printed text, and no comment is lost. Each note has the same node, kind and text; the order of the notes of two nodes has no meaning | 6 s |
 | `language` | the tests of the language in Giulia, which stock Julia runs too; each call of the program `LanguageProgram.gl`, in an executable and in an instance; programs with conditions, restrictions and declarations; and the summaries of random programs, also with faults that the check must find | 20 random programs with 6 calls each, 20 programs of objects, some of them with exceptions, `Ref`, scoped values or tasks, and 5 programs with cycles of calls: the results and the exceptions are those of stock Julia, and the compiler selects the method that `which` of stock Julia gives. What the summary of a method says holds in the run of stock Julia, and so do the depth of its calls and the bytes that it makes | 25 s |
 | `tests` | the programs of the tests that [program-groups](../../test/program-groups) names: stock Julia runs their tests, and each one ends as the test in Giulia says | none | |
-| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them, and 25 random bodies that give them collections and texts of many types, also lists with `missing` and `Union{}[]`: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 9 s |
+| `library` | each character | 1,250 calls of each function of the folder `library`, and 10 random programs that call them, and 25 random bodies that give them collections and texts of many types, also lists with `missing` and `Union{}[]`: Giulia, stock Julia with the code of the library, and the functions of stock Julia give the same results | 100 s |
 | `types` | programs with branches that never run, with keywords, and with arrays; methods for each value that are ambiguous for an array; and the requests of `RequestTest.jl` | 4,000 random changes of a program: stock Julia finds the same types of the results for each one that the compiler accepts | 1 s |
 | `code` | an example, large structs, and structs without data | 20 random programs: 5 calls of each function give the values of stock Julia, in an executable and in an instance | 6 s |
 | `compiler` | the source of the compiler, the program of the language, and a text with errors | 20 random programs, and 2,000 random changes of definitions of the compiler: the machine code of the compiler and its source in stock Julia read, print and check them in the same way, and make the same text for LLVM | 6 s |

@@ -30,6 +30,7 @@ const OTHER_BODIES = [
     # Marks change nothing.
     "@inbounds items[1] = 4\n@inbounds items[2] += @inline double(count)\n@inbounds for i in 1:2, j in 1:2\nall = string(all, items[i + j - 1])\nend\n@inbounds return string(all, items[3])";
     "total = 0\n@inbounds @simd for i in eachindex(items)\ntotal += items[i]\nend\n@simd ivdep for i in 1:2\ntotal += i\nend\nall = string(total, @inbounds(items[1]) + 1, @inbounds items[1] + 1)";
+    "@inbounds(items[2] = 9)\n@inbounds (items[3] = count)\nvalue = @inbounds(items[1] = 8)\n@inbounds((items[1] += 2))\nall = string(items[1], items[2], items[3], value)";
     "get = (@inline double(count)) + 1\nall = string(get)\n@inline note!(log, \"called\", 0)";
     # Numbers with another base, whose type comes from their digits.
     "all = string(0x1f, 0x01f, 0x1ffff, 0x1_ffff_ffff, 0b101, 0b1_0000_0000, 0o17, 0o777, 0x0f == 15, 0xff + 0x01, 0xff + 1, -0x01)";

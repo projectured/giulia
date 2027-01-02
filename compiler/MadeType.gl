@@ -5,9 +5,9 @@
 # The block `forms Box` says how each type with the name `Box` looks, for a struct or an abstract type with type parameters. It is a list of numbers of 8 bytes: the kind of a
 # value of such a type, where `VALUE_OPEN` is an abstract type; the slot of the block with the calls of such a type itself (`TypeCall.gl`); the list of the calls of such a value with the slot of
 # the questions about them, as in the description of a type; the number of the type parameters; the slot of the block with the calls of `Box{A}`, of `Box{A,B}` and so on, for each count of types
-# below this number (`write_partial_block!`); the form of the limit of each type parameter; the number of the types above the type, and their forms; the number of the fields, and the form of
-# the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of the type. Only the code that makes such a type reaches the block, so a
-# program without general code has none.
+# below this number (`write_partial_block!`); the form of the limit of each type parameter, with the name of the type parameter as a symbol before a limit other than `Any`; the number of the types
+# above the type, and their forms; the number of the fields, and the form of the type of each one; and the numbers of the fields in the order of the memory. In these forms, a type parameter is one of
+# the type. Only the code that makes such a type reaches the block, so a program without general code has none.
 
 const FORMS_SLOT_START = "forms "
 
@@ -56,7 +56,11 @@ function compute_forms_block(program::Program, slot::Int)
         push!(words, write_partial_block!(checker, make_braces_type(names, type, copy_first_types(parts, count))))
     end
     for parameter in parameters
-        add_form!(checker, words, match, replace_parameters(names, parameter.children[1].name, parameters, parts), true)
+        limit = parameter.children[1].name
+        if limit != NAME_ANY
+            add_symbol_form!(words, get_text(names, parameter.name))
+        end
+        add_form!(checker, words, match, replace_parameters(names, limit, parameters, parts), true)
     end
     supertypes = list_described_supertypes(program, filled)
     push!(words, make_number_text(length(supertypes)))
@@ -392,6 +396,7 @@ function write_type_number!(writer::LlvmWriter, type::Int)
         return get_type_number!(writer, type)
     end
     use_selected_types!(writer)
+    write_type_checks!(writer, type)
     place = find_number_place(writer.made_types, type)
     if place == 0
         match = make_match(program, MethodSignature(Int[], make_parameter_nodes(list_code_parameters(program, writer.checker.slot))), Int[])
@@ -402,6 +407,61 @@ function write_type_number!(writer::LlvmWriter, type::Int)
         append_text!(writer.constants, combine_texts([get_form_name(place), " = private unnamed_addr constant ", write_words(words), ", align 8\n"]))
     end
     return add_value!(writer, ["call i64 ", use_helper!(writer, HELPER_MAKE_TYPE), "(ptr %table, ptr ", get_form_name(place), ", ptr %selected)"])
+end
+
+# The type parameters of the method of a general code that a call can leave without a type, as unknown types. A closure has none, because the method tests its types before it makes the closure.
+function list_unsure_types(program::Program, slot::Int)::Vector{Int}
+    names = program.names
+    unsure = Int[]
+    if !is_general_code(names, slot)
+        return unsure
+    end
+    types = list_code_parameters(program, slot)
+    signature = ask_signature(program, get_general_slot(names, get_positional_slot(names, slot)))
+    if length(signature.parameters) == length(types)
+        for index in 1:length(types)
+            if !is_always_found(names, signature, index)
+                push!(unsure, types[index])
+            end
+        end
+    end
+    return unsure
+end
+
+# Stop at the first type parameter in a type that the call of a general code leaves without a type. A type parameter that each call gives a type has no test.
+function write_type_checks!(writer::LlvmWriter, type::Int)
+    checker = writer.checker
+    left = copy(writer.unsure_types)
+    parameter = find_first_name(checker.program.names, type, left)
+    while parameter != 0
+        text = get_text(checker.program.names, parameter)
+        name = write_constant_text!(writer, get_text_part(text, 2, find_byte(text, 32) - 1))
+        write_fault_check!(writer, write_has_type!(writer, parameter), FAULT_VARIABLE, combine_texts(["ptrtoint (ptr ", name, " to i64)"]), "1")
+        remove_number!(left, parameter)
+        parameter = find_first_name(checker.program.names, type, left)
+    end
+end
+
+# The same for the types that Julia computes before the values of a node: the one of `K[f()]` and of `Dict{K,Int}(f())`, and those of the closure of a rule, as
+# `[f(x)::K for x in items]`.
+function write_first_checks!(writer::LlvmWriter, node::Node)
+    if node.kind == NODE_LIST_RULE
+        for part in list_closure_parts(node)
+            write_closure_checks!(writer, part)
+        end
+    elseif names_first_type(node) && names_unknown_type(writer.checker.program.names, node.name)
+        write_type_checks!(writer, node.name)
+    end
+end
+
+# The same for the types that a closure names, because Julia gives a closure these types when the method makes it.
+function write_closure_checks!(writer::LlvmWriter, node::Node)
+    if (names_type_in_tree(node) || names_first_type(node) || names_list_type(node)) && names_unknown_type(writer.checker.program.names, node.name)
+        write_type_checks!(writer, node.name)
+    end
+    for child in node.children
+        write_closure_checks!(writer, child)
+    end
 end
 
 # Whether the call gives a type parameter of a general code a type, which is the unknown type `type` there. The word of a type parameter without a type is 0.

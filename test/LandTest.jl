@@ -328,14 +328,14 @@ end
     mktempdir() do job
         # The program stands for Julia. It names its work, and the work in the file `red` does not pass. The program of the test files writes the results itself.
         run_step = prepare_step(job, "The tests"; julia = "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
-        environment = ("WORK" => "test-files:2/3 proof:1/2 language", "FILES" => "QueryTest;StoreTest adversarial/ShownValues;ShowTest")
+        environment = ("WORK" => "test-files:2/3 proof:1/2 library:2/2 language", "FILES" => "QueryTest;StoreTest adversarial/ShownValues;ShowTest")
         run_with(red, environment...) = (foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "results.tsv")); write(joinpath(job, "red"), red); run_step(environment...))
         read_words(file) = first.(split.(readlines(joinpath(job, file)), '\t'))
         commands = ["--project test/runtests.jl StoreTest adversarial/ShownValues --limit 360 --results results.tsv", "--project test/run-comparisons.jl proof --part 1/2 --limit 600",
-                    "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
-        @test !run_with(" proof ", environment...) && readlines(joinpath(job, "tests.txt")) == commands && read_words("results.tsv") == ["language"]
+                    ("--project=comparison comparison/compare.jl $kind --land --time 600 --processes 3 --part $part" for (kind, part) in ("library" => "2/2", "language" => "1/1"))...]
+        @test !run_with(" proof ", environment...) && readlines(joinpath(job, "tests.txt")) == commands && read_words("results.tsv") == ["library", "language"]
         @test run_with("nothing", environment...) && readlines(joinpath(job, "tests.txt")) == commands
-        @test startswith.(readlines(joinpath(job, "results.tsv")), ["proof\t1/2\t", "language\t1/1\t"]) == [true, true]
+        @test startswith.(readlines(joinpath(job, "results.tsv")), ["proof\t1/2\t", "library\t2/2\t", "language\t1/1\t"]) == [true, true, true]
         @test run_with("nothing", "WORK" => "test-files", "FILES" => "StoreTest") && readlines(joinpath(job, "tests.txt")) == ["--project test/runtests.jl StoreTest --limit 360 --results results.tsv"]
     end
 end
@@ -466,22 +466,23 @@ end
     # The workflow finds the command of a kind by its name.
     @test length(random_kinds) > 30 && length(command_kinds) >= 8 && allunique(["test-files"; random_kinds; command_kinds])
     # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
-    @test contains(WORKFLOW, " comparison/compare.jl \"\$kind\" --land ")
+    @test contains(WORKFLOW, " comparison/compare.jl \"\$kind\" --land --time 600 --processes 3 --part \"\$part\")")
 
     works, kinds = [TEST_FILES; random_kinds; command_kinds], [random_kinds; command_kinds]
     seconds = Dict(work => 10 + 37 * place % 300 for (place, work) in enumerate(["test-files"; kinds]))
     # A machine does 3.7 seconds of the test files in each second.
-    seconds["test-files"], seconds[first(command_kinds)] = 2950, 900
+    seconds["test-files"], seconds[first(command_kinds)], seconds["library"] = 2950, 900, 900
     write_times(factor = 1) = join([["$name\t$(factor * 3.7 * seconds["test-files"] / length(TEST_FILES))\n" for name in TEST_FILES]; ["$work\tkey\t7\t$(factor * seconds[work])\n" for work in kinds]])
     groups = share_work(works, [write_times()])
     jobs = reduce(vcat, groups)
-    # A kind of the commands has no parts. The parts of each other work are all there, one time.
+    # Of the kinds of the commands, only `library` has parts. The parts of each other work are all there, one time.
     get_work(part) = first(split(part, ':'))
     parts = sort!(reduce(vcat, jobs))
     for work in ["test-files"; kinds]
         found = [part for part in parts if get_work(part) == work]
-        @test found == [work] || !(work in command_kinds) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
+        @test found == [work] || !(work in setdiff(command_kinds, ["library"])) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
     end
+    @test count(==("library") ∘ get_work, parts) == 2
     count_seconds(part) = (words = split(part, ('/', ':')); seconds[words[1]] / (length(words) == 1 ? 1 : parse(Int, words[3])))
     @test all(job -> job == [first(command_kinds)] || sum(count_seconds, job) <= 520, jobs)
     # The comparisons by commands do not wait for the build, and the random comparisons wait for the test files.
@@ -528,6 +529,36 @@ end
     first_file, second_file = filter(uses_prepared_store, TEST_FILES)[1:2]
     times = join("$name\t$count\n" for (name, count) in (first_file => 100, second_file => 100, "NamesTest" => 910, "PrinterTest" => 900))
     @test share_files([first_file, second_file, "NamesTest", "PrinterTest"], [times]) == [[first_file, "PrinterTest", second_file], ["NamesTest"]] && share_files(["proof"]) == [[]]
+end
+
+@testset "a machine installs the libraries from the cache, and downloads them when the cache does not help" begin
+    mktempdir() do folder
+        # The program stands for `apt-get`. It writes its arguments down, puts a package into its folder in a download, and refuses the packages of a folder while there is a file `refused`.
+        programs = ("sudo" => "#!/bin/bash\nexec \"\$@\"\n", "apt-get" => """
+            #!/bin/bash
+            echo "\$*" >> "$folder/calls"
+            archives=\$(grep -o 'archives=[^ ]*' <<< "\$*" | cut -d= -f2)
+            [ -z "\$archives" ] || touch "\$archives/libllvm22.deb"
+            [[ "\$*" != *--no-download* ]] || [ ! -f "$folder/refused" ]
+            """)
+        foreach(((name, text),) -> (write(joinpath(folder, name), text); chmod(joinpath(folder, name), 0o755)), programs)
+        packages, command = joinpath(folder, "packages"), joinpath(dirname(@__DIR__), ".github", "install-libraries.sh")
+        function install(arguments...)
+            rm(joinpath(folder, "calls"); force = true)
+            @test success(addenv(`bash $command $arguments`, "PATH" => "$folder:$(ENV["PATH"])"))
+            return replace.(readlines(joinpath(folder, "calls")), " -y -q --no-install-recommends" => "", folder => "", " libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0" => " all")
+        end
+        as_today = ["update -q", "install --download-only all", "install all"]
+        @test install() == install(packages) == as_today
+        @test install("--download", packages) == ["update -q", "install --download-only -o Dir::Cache::archives=/packages all"]
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"]
+        write(joinpath(folder, "refused"), "")
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"; as_today]
+    end
+    # Each job that installs the libraries looks into the cache first, and the job before all others fills it.
+    jobs = split(WORKFLOW, r"^  (?=\w+:\n    (?:needs|runs-on|outputs|#))"m)
+    @test [contains(job, r"- [&*]machine\n(?:.*\n)*?      - [&*]packages\n(?:.*\n)*?      - [&*]libraries\n") for job in jobs if contains(job, r"- [&*]libraries\n")] == fill(true, 4)
+    @test findfirst("install-libraries.sh --download", WORKFLOW)[1] < findfirst("\n  build:\n", WORKFLOW)[1]
 end
 
 @testset "a day has one night run" begin

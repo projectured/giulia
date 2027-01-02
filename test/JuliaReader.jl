@@ -211,19 +211,19 @@ function write_long_form(expression::Expr)
     is_atomic_use(expression) && return write_atomic_form(expression)
     head in (:(=), keys(UPDATES)...) && check(!is_marked_value(args[1]) && !is_atomic_use(args[1]))
     (head in (:->, :function) || is_short_method(expression)) && check(!has_marked_argument(args[1]))
-    # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple.
+    # Behind a mark, `x = 1` is an assignment, and no value of a call or of a tuple. An update in the parentheses of a mark is a value there.
     # An atomic one can be a part of an operation, because a call of an operator by its name is seldom.
     is_operation = head === :call && args[1] isa Symbol && Base.isoperator(args[1])
-    head in (:call, :tuple, :parameters) && check(!any(part -> (is_marked_value(part) || !is_operation && is_atomic_use(part)) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
+    head in (:call, :tuple, :parameters) && check(!any(part -> is_marked_value(part) && Meta.isexpr(last(part.args), :(=)) || !is_operation && is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...)), args))
     head === :comparison && return write_long_chain(args)
     # `let x += 1` and `local x += 1` make no variable.
     head in (:let, :local) && check(!any(part -> Meta.isexpr(part, keys(UPDATES)), Meta.isexpr(args[1], :block) ? args[1].args : args))
     head === :for && Meta.isexpr(args[1], :block) && return write_long_loop(args[1].args, args[2])
     head === :call && length(args) == 3 && haskey(LETTER_SIGNS, args[1]) && return Expr(:call, LETTER_SIGNS[args[1]], map(write_long_form, args[2:3])...)
     head === :quote && return write_long_quote(expression)
-    # In a call or a tuple, `x = 1` gives a name to a value, and `x += 1` is a value.
-    is_call = head in (:call, :tuple, :parameters)
-    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
+    # In a call, a tuple or a matrix, `x = 1` gives a name to a value, and `x += 1` is a value.
+    is_call = head in (:call, :tuple, :parameters, :hcat, :vcat, :row, :typed_hcat, :typed_vcat)
+    is_value(part) = Meta.isexpr(part, keys(UPDATES)) || is_marked_value(part) && Meta.isexpr(last(part.args), keys(UPDATES)) || is_atomic_use(part) && Meta.isexpr(last(part.args), (:(=), keys(UPDATES)...))
     changed = map_parts(part -> is_call && is_value(part) ? Expr(:enclosed, write_long_form(part)) : write_long_form(part), expression)
     haskey(UPDATES, head) || return changed
     place, value = changed.args
@@ -1034,6 +1034,8 @@ function describe_statement(statement)
     # In code for a macro, a statement can be a value that nothing uses.
     IS_IN_CODE[] && !is_statement(statement) && return describe_value(statement)
     check(statement isa Expr)
+    # A `@noinline` before a local function is a mark.
+    IS_IN_CODE[] || find_noinline_method(statement) === nothing || return describe_statement(find_noinline_method(statement))
     (; head, args) = statement
     if head === :(=) && is_call_definition(args[1])
         return describe_local_function(args[1], args[2])
@@ -1093,6 +1095,7 @@ function describe_statement(statement)
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
     # `f.(x)` calls `f`, and `a .+ b` is only a value. Only the program says whether an index calls a method.
+    is_preserve(statement) && return describe_preserve(args, describe_statement)
     check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement) || head === :dotted && ends_with_action(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
@@ -1139,6 +1142,16 @@ end
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
 is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
 
+"The form `GC.@preserve a b value`."
+is_preserve(value) = Meta.isexpr(value, :macrocall) && value.args[1] == Expr(:., :GC, QuoteNode(Symbol("@preserve")))
+
+"A `GC.@preserve`: a block with its variables and its last part, which `describe_part` describes. Each part before the last one is a variable."
+function describe_preserve(args, describe_part)
+    variables = args[3:end-1]
+    check(length(args) > 2 && all(variable -> variable isa Symbol, variables) && !Meta.isexpr(args[end], (:parameters, :kw, :...)))
+    return join_parts("block", join_parts("GC.@preserve", map(describe_value, variables)...), describe_part(args[end]))
+end
+
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
 
@@ -1160,12 +1173,12 @@ const WORDS = (:baremodule, :begin, :break, :catch, :const, :continue, :do, :els
 
 is_command(value) = Meta.isexpr(value, :macrocall, 3) && value.args[1] == GlobalRef(Core, Symbol("@cmd")) && value.args[3] isa String
 
-# The text of a pattern has one line, and its flags are small letters. The text of a change has no flags.
+# The text of a pattern has no byte 0 and no carriage return, which Julia keeps behind a `\`, and its flags are small letters. The text of a change has no flags.
 is_pattern(value) = Meta.isexpr(value, :macrocall) && value.args[1] in (Symbol("@r_str"), Symbol("@s_str")) && all(part -> part isa String, value.args[3:end])
 
 "A pattern such as `r\"[a-z]+\"i`, or the text of a change such as `s\"\\1\"`, with the text that the macro of Julia gets."
 function describe_pattern(name, text, flags...)
-    check(!occursin(r"[\0\n\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
+    check(!occursin(r"[\0\r]", text) && all(flag -> occursin(r"^[a-z]+$", flag), flags) && (name === Symbol("@r_str") ? length(flags) < 2 : isempty(flags)))
     return join_parts(name, repr(text), map(repr, flags)...)
 end
 
@@ -1255,7 +1268,7 @@ function ends_with_action(value)
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
     Meta.isexpr(value, :dotted) && return ends_with_action(value.args[1])
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value) || is_label_or_goto(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_preserve(value) || is_macro_call(value) || is_label_or_goto(value)
 end
 
 "The functions of the language whose calls give no value."
@@ -1427,7 +1440,8 @@ function describe_value(value)
         if args[1].args[1] === :(=)
             place, new_value = args[1].args[2:3]
             called = Meta.isexpr(place, :kept) ? place.args[2] : place
-            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS)
+            # `[a; b]`, `[a b]` and `[a b; b a]` are calls of a function of the library too.
+            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS) || Meta.isexpr(called, (:vcat, :typed_vcat, :hcat, :typed_hcat))
             check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
         end
@@ -1498,6 +1512,8 @@ function describe_value(value)
     elseif head === :macrocall && args[1] === Symbol("@isdefined")
         check(length(args) == 3 && args[3] isa Symbol)
         return join_parts("isdefined", describe_value(args[3]))
+    elseif is_preserve(value)
+        return describe_preserve(args, describe_last_statement)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
         has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
@@ -1787,7 +1803,7 @@ function describe_invoke(args)
     parts = has_parameters ? [args[1]; args[3:end]] : args
     check(length(parts) >= 3)
     # The method of `hash` for each value.
-    parts[2:3] == [:hash, :(Tuple{Any,UInt64})] && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
+    parts[2] === :hash && parts[3] in (:(Tuple{Any,UInt64}), :(Tuple{Any,UInt})) && length(parts) == 5 && !has_parameters && return describe_value(:(hash(objectid($(parts[4])), $(parts[5]))))
     types = describe_question_types(parts)
     return join_parts("invoke", describe_value(Expr(:call, parts[2], (has_parameters ? args[2:2] : [])..., parts[4:end]...)), types)
 end
@@ -1839,7 +1855,7 @@ end
 
 function describe_node(names, node; has_value = false)
     (; kind) = node
-    Compiler.is_enclosed_assignment(node) && return describe_node(names, only(node.children))
+    (Compiler.is_enclosed_assignment(node) || Compiler.is_keyword_pairs(node)) && return describe_node(names, only(node.children))
     # The reader puts the keywords of a call with a list into one tuple. The test of a list from a rule can stand in a block of its own, which the text does not have.
     children = map(Compiler.get_written_test, Compiler.open_keywords(node.children))
     is_struct = kind in (Compiler.NODE_STRUCT, Compiler.NODE_MUTABLE_STRUCT)
@@ -2013,8 +2029,11 @@ function describe_last_statement(names, node; has_value = false)
     return describe_node(names, node; has_value)
 end
 
-"The value of a `?`. When it is a block, the tree of Julia has only this block."
-describe_choice(names, block, gives_value) = describe_path(names, only(block.children).kind == Compiler.NODE_BLOCK ? only(block.children) : block, gives_value)
+"The value of a `?`. When it is a block, the tree of Julia has only this block. A `GC.@preserve` is no such block."
+function describe_choice(names, block, gives_value)
+    value = only(block.children)
+    return describe_path(names, value.kind == Compiler.NODE_BLOCK && !Compiler.is_preserve_block(value) ? value : block, gives_value)
+end
 
 "A block whose last statement can give its value."
 function describe_path(names, block, gives_value)

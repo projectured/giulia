@@ -349,6 +349,20 @@ has_open_chance(generator, share = generator.open_share) = share > 0 && rand(gen
 open_value(generator, value) = has_open_chance(generator) ? "as_Any0($value)" : value
 
 """
+A value for a place that needs the type `type`. Some values have a type that only the run knows, and a few of these do not fit. `make(type)` gives the text of a value of a type.
+"""
+function open_placed_value(generator, type, make)
+    type != "Any" && has_open_chance(generator, generator.open_share / 6) && return "as_Any0($(make(rand(generator.open_random, generator.types))))"
+    return open_value(generator, make(type))
+end
+
+"The count of a new array: a number, or some values of an open type, of which a few are no count."
+function open_count(generator, count)
+    has_open_chance(generator, generator.open_share / 4) && return "as_Any0($(rand(generator.open_random, ("true", "0x01", "Int32(2)", "1.0", "'a'", "nothing", "-1"))))"
+    return open_value(generator, count)
+end
+
+"""
 An operation of the language with some values, of which some have an open type. `write` gives the text for the texts of the values. The result has the type `type`, and the
 run tests this. Sometimes the program calls the function as a value. A statement is a call whose result nobody uses.
 """
@@ -913,21 +927,33 @@ The text of the arguments and the keywords of a function, with a new default val
 keyword to the variables, because a later default value and the body can use them.
 """
 function make_arguments_text(generator, callee, variables)
-    arguments, keyword_texts, defaults = String[], String[], String[]
+    arguments, keyword_texts, defaults, open_defaults = String[], String[], String[], String[]
     # The compiler knows an earlier argument or keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
-    make_default(type) = " = $(make_value(generator, filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables), type, 2))"
+    # It also refuses a default value of an open type before a default value that names its argument and reads a field, so such a later value gets another text without these arguments.
+    function make_default_value(type)
+        known = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        value = make_value(generator, known, type, 2)
+        names_open = any(name -> occursin(Regex("\\b$name\\b"), value), open_defaults)
+        names_open && occursin(r"\.x\d|\bget(field|property)\(", value) || return value
+        return make_value(generator, filter(((name, _),) -> !(name in open_defaults), known), type, 2)
+    end
+    is_open_default(text) = occursin(r"\bas_\w+\(| \? |&&|\|\|", text)
+    make_default(type) = " = $(open_placed_value(generator, type, make_default_value))"
     for (place, type) in enumerate(callee.argument_types)
         has_default = place > length(callee.argument_types) - callee.default_count
-        default = has_default ? make_default(type) : ""
+        # The call without the argument selects its method with an open value in the run, so it can reach each method of the name.
+        default = !has_default ? "" : is_open_name(generator, callee.name) ? make_default(type) : " = $(make_default_value(type))"
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
         has_default && push!(defaults, "a$place")
+        is_open_default(default) && push!(open_defaults, "a$place")
     end
     for keyword in callee.keywords
         default = keyword.has_default ? make_default(keyword.type) : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
         keyword.has_default && push!(defaults, keyword.name)
+        is_open_default(default) && push!(open_defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
@@ -1242,8 +1268,9 @@ function join_loop!(generator, loop_variables, name, source, make_other)
     end
     other = form == 3 ? make_other() : nothing
     other === nothing && return "for $name in $source"
-    loop_variables[second] = last(other)
-    return "for ($name, $second) in zip($source, $(first(other)))"
+    is_open_list = has_open_chance(generator)
+    loop_variables[second] = is_open_list ? "Any" : last(other)
+    return "for ($name, $second) in zip($source, $(is_open_list ? "as_Any0($(first(other)))" : first(other)))"
 end
 
 """
@@ -1654,7 +1681,7 @@ function make_value(generator, variables, type, depth)
             push!(choices, () -> "$element[$(choose(generator, (0, 1))), $(choose(generator, ("true", "1.0", "UInt8(1)", part("Bool"), part(choose(generator, NUMBER_TYPES)))))]")
         # An element without a value ends the run at its first read. Another element has any bits in Julia.
         (element in ("String", "Any") || is_array(element) || is_abstract(element) || is_open_tuple(element) || startswith(element, "Union{Nothing,")) &&
-            push!(choices, () -> "Vector{$element}(undef, $(choose(generator, (0, 0, 0, 1, 2))))")
+            push!(choices, () -> "Vector{$element}(undef, $(open_count(generator, choose(generator, (0, 0, 0, 1, 2)))))")
         # The language takes the type of an array literal from its values, so an array of an open type needs the type before its values.
         is_exact(element) && !has_parameter(element) && append!(choices, fill(() -> "[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]", 3))
         push!(choices, () -> "$element[]", () -> apply("copy", part(type)), () -> "$element[$(join((placed(element) for _ in 1:choose(generator, 1:3)), ", "))]")

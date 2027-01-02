@@ -100,14 +100,6 @@ static int64_t find_type_without_braces(char **table, int64_t type, int64_t arra
     return (int64_t)table[family ? family : type];
 }
 
-static RARE int64_t find_name_symbol(char **table, const char *name, int64_t count) {
-    _Alignas(Text) char room[sizeof(Text) + count + 1];
-    Text *text = (Text *)room;
-    text->count = count;
-    memcpy(text->bytes, name, count);
-    return (int64_t)find_symbol(table, text);
-}
-
 // The name that a type has now. It goes into the record of a test, so the test runs again after a new name.
 static const char *read_type_name(char **table, int64_t type) {
     if (!*name_type(table, type)) fail("the process does not have the name of a type");
@@ -256,6 +248,7 @@ static int64_t fill_braces(char **table, int64_t family, const Array *values) {
     if (values->count < count) {
         const int64_t *form = partial_calls + count - 1;
         for (int64_t index = 0; index < count; index++) {
+            read_limited_name(&form);
             if (index < values->count) form = skip_made_form(form);
             else add_form_type(&parts, true, read_type_form(table, &form, parts.items).type);
         }

@@ -50,6 +50,13 @@ mutable struct WritesCheck
     declared_count::Int                      # the count of the arguments that the declaration names
 end
 
+# The place on the stack for the value of a variable of a `GC.@preserve`.
+struct PreservedPlace
+    number::Int                              # the number of the node of the `GC.@preserve`
+    memory::String
+    type::String                             # the type of the value in LLVM
+end
+
 mutable struct LlvmWriter
     checker::FunctionChecker
     constants::Vector{UInt8}                 # the literal texts
@@ -74,6 +81,8 @@ mutable struct LlvmWriter
     array_lists::Vector{Int}                 # and the kinds of those for the arrays without a written type (`write_array_types!`)
     has_task_types::Bool                     # and the one with the types that the functions of the tasks need
     made_types::Vector{Int}                  # the types with a type parameter of a general code whose form is in the text
+    unsure_types::Vector{Int}                # the type parameters of a general code that a call can leave without a type, as unknown types
+    preserved_places::Vector{PreservedPlace}
     declaration_address::String              # when the run checks the declaration of the method: the address of the word of the machine, else ""
     outer_declaration::String                # and the value that the word had at the start of the method
     writes_check::WritesCheck
@@ -135,8 +144,8 @@ function list_call_nodes(checker::FunctionChecker)
 end
 
 function make_llvm_writer(checker::FunctionChecker, is_traced::Bool, layout::RequestLayout)
-    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], false, Int[], "", "",
-                      make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], UInt8[], 0, UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
+    return LlvmWriter(checker, UInt8[], make_body_start(), 0, 0, "start", String[], String[], Int[], is_traced, layout, Node[], Int[], 0, "", Int[], String[], false, false, false, Int[], false, Int[],
+                      list_unsure_types(checker.program, checker.slot), PreservedPlace[], "", "", make_writes_check(), "", "", String[], Node[], Int[], Int[], String[], Bool[], UInt8[], UInt8[], 0, UInt8[], 0, false, Int[], "", "", "", "", "", "", "", Int[], String[],
                       String[], Int[], String[], Int[], String[], Int[], 0)
 end
 
@@ -2404,6 +2413,9 @@ end
 function write_passed_value!(writer::LlvmWriter, node::Node)::String
     outer = writer.node
     writer.node = node.number
+    if length(writer.unsure_types) > 0
+        write_first_checks!(writer, node)
+    end
     value = write_node_value!(writer, node)
     writer.node = outer
     return value
@@ -3192,6 +3204,7 @@ function write_closure!(writer::LlvmWriter, node::Node)
             make_number_text(index - 1)])
     end
     if length(layout.field_names) > length(used)
+        write_closure_checks!(writer, node)
         use_selected_types!(writer)
         types = add_value!(writer, ["ptrtoint ptr %selected to i64"])
         value = add_value!(writer, ["insertvalue ", layout.fields_type, " ", value, ", i64 ", types, ", ", make_number_text(length(used))])

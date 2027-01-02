@@ -32,6 +32,8 @@
 #              first one, and why commits wait, or "". An older server makes no commit, and the next one of a newer server has all edits of this time.
 #   waiting_commits   each commit that the git branch does not have yet, in the order of the moves: the program, `<name> <address>` of the author, the seconds
 #              since 1970, the text, and the newest commit of the git branch when a try started, or "" before the first try
+#   stopped_tests     for a program with an error, the tests that can not run because of it. An edit writes the row, and `branches` writes it when it is not there. It is right for the check
+#              and the server that it names. The start that makes the other tables again deletes the rows, because the numbers of the checks then start again.
 #
 # The system computed the data of the other tables, so a new version can change their form. `ComputedTables.gl` makes them again.
 #
@@ -70,7 +72,8 @@ CREATE TABLE IF NOT EXISTS kept (program INTEGER, reason TEXT, PRIMARY KEY (prog
 CREATE TABLE IF NOT EXISTS branch_settings (branch INTEGER, name TEXT, value TEXT NOT NULL, PRIMARY KEY (branch, name)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS git_branches (branch INTEGER PRIMARY KEY, newest TEXT NOT NULL, fault TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS waiting_commits (number INTEGER PRIMARY KEY AUTOINCREMENT, branch INTEGER NOT NULL, program INTEGER NOT NULL, author TEXT NOT NULL,
-    time INTEGER NOT NULL, message TEXT NOT NULL, start TEXT NOT NULL);"
+    time INTEGER NOT NULL, message TEXT NOT NULL, start TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS stopped_tests (program INTEGER PRIMARY KEY, check_number INTEGER NOT NULL, server INTEGER NOT NULL, tests BLOB NOT NULL);"
 
 # The indexes of the first tables hold no data, so they are here. A change of this text makes a server throw away the tables of the version before. When a row
 # gets another meaning and its columns stay, a comment of SQL in this text must say so.
@@ -273,7 +276,12 @@ const QUERY_ADD_BUILD_READER = 150
 const QUERY_BUILD_READERS = 151
 const QUERY_ADD_READER_GROUP = 152
 const QUERY_ADD_BUILD_READER_GROUP = 153
-const QUERY_COUNT = 153
+const QUERY_ALL_TEXTS = 154
+const QUERY_LATER_TEXTS = 155
+const QUERY_THINGS_WITH_TEXT = 156
+const QUERY_STOPPED_TESTS = 157
+const QUERY_ADD_STOPPED_TESTS = 158
+const QUERY_COUNT = 158
 
 mutable struct Store
     connection::Int                          # the agent that waits for the answer
@@ -316,7 +324,8 @@ function prepare_query!(store::Store, place::Int, query::String)
     return store.statements[place]
 end
 
-# The same for a query that names only tables that belong to no program: `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries`. After
+# The same for a query that names only tables that belong to no program: `texts`, `slots`, `code`, `code_file`, `runs`, `results` and `libraries`,
+# and `stopped_tests`, whose rows name the check that they are right for. After
 # `start_shared_writing!` it can read and write the newer state of the second connection. Another query of these tables would then not see what the request wrote.
 function prepare_shared_query!(store::Store, place::Int, query::String)
     if !store.is_second_used

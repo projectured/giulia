@@ -13,7 +13,7 @@ const NOTE_FORM = 6                          # the short form of a construct, by
                                              # `<` for a chain of comparisons such as `low <= x < high`, at its `&&`; `≤`, `≥` or `≠`
                                              # for a comparison with this sign; a space for a product without a sign, such as `2x`; at a loop, `=` for `for i = 1:3`,
                                              # and a `,` before it when the head of the loop around it has this loop too, as in `for i in 1:3, j in 1:3`;
-                                             # `[]` for an empty array of `Any` without the type of its elements
+                                             # `[]` for an empty array of `Any` without the type of its elements; `:` for `:true` and `:false`
 const NOTE_DESCRIPTION = 7                   # the text above a definition or a field, such as `"The area of a box."`, as it is written, with its quotes
 const NOTE_MARK = 8                          # the words of Julia that stand before the code and that the compiler only keeps: `@inline`, `@inbounds`, `@simd` or `@simd ivdep`,
                                              # the last two also with `@inbounds` before them; `Base.@propagate_inbounds` before a method; `@nospecialize` at an argument
@@ -142,10 +142,12 @@ end
 
 # Whether a value or a statement starts with a mark. The first value of an operation can start at the same place as the operation, and the mark is then that of the value. A value that
 # runs one time has its mark in the place where it runs. The facts of a computed constant have the place of its value (`make_constant_parts`), and no mark.
+# The `@noinline` of a method is a part of its tree, and the one of a local function is a mark.
 function has_mark(text::String, node::Node)
     if node.first == 0 || peek_byte(text, node.first) != 64
         return false
-    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd")
+    elseif !is_word_at(text, node.first, "@inbounds") && !is_word_at(text, node.first, "@inline") && !is_word_at(text, node.first, "@simd") &&
+           !(is_word_at(text, node.first, "@noinline") && node.kind != NODE_FUNCTION)
         return false
     end
     for child in node.children
@@ -239,6 +241,10 @@ function read_spellings!(reader::NoteReader, node::Node)
                 push!(reader.notes, Note(node.number, NOTE_TEXT, written))
             end
         end
+    elseif kind == NODE_PATTERN && has_line_end(reader.text, node.first, node.last)
+        push!(reader.notes, Note(node.number, NOTE_TEXT, "\"\"\""))
+    elseif kind == NODE_BOOL && get_byte(reader.text, node.first) == 58
+        push!(reader.notes, Note(node.number, NOTE_FORM, ":"))
     elseif kind == NODE_CALL && is_based_number(reader.text, node)
         push!(reader.notes, Note(node.number, NOTE_DIGITS, get_text_part(reader.text, node.first, node.last)))
         return
@@ -423,9 +429,9 @@ function get_operation_form(reader::NoteReader, node::Node)
     return ""
 end
 
-# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit, and its value starts there too, but not the last value of `1 ≈ x`. The text of the rule `(1 for x in items)` can start with a digit too.
+# Whether the call of a type stands for a number with another base, such as `0x1f`. Its text starts with a digit or with a `+` before it, and its value starts there too, but not the last value of `1 ≈ x`. The text of the rule `(1 for x in items)` can start with a digit too.
 function is_based_number(text::String, node::Node)
-    return node.kind == NODE_CALL && is_digit(get_byte(text, node.first)) && length(node.children) != 0 && node.children[length(node.children)].first == node.first && !is_rule_name(node.name)
+    return node.kind == NODE_CALL && (is_digit(get_byte(text, node.first)) || get_byte(text, node.first) == 43 && is_digit(get_byte(text, node.first + 1))) && length(node.children) != 0 && node.children[length(node.children)].first == node.first && !is_rule_name(node.name)
 end
 
 # Whether a product has no `*`, as `2x` or `2(x + 1)`. The value stands directly behind the number.
@@ -446,6 +452,12 @@ end
 function get_loop_form(reader::NoteReader, loop::Node)
     form = ""
     first = find_code_start(reader, loop)
+    if loop.first > 0 && peek_byte(reader.text, loop.first) == 64
+        # `@inbounds(for item in items … end)`
+        while get_byte(reader.text, first) == 40
+            first = find_next_code(reader, first + 1)
+        end
+    end
     if !has_loop_word(reader.text, first) && !is_list_loop(loop)
         form = ","
     end
@@ -541,7 +553,7 @@ function has_special_letter(text::String, first::Int, last::Int)
         if get_byte(text, place) == 92
             place = place + 1
             byte = get_byte(text, place)
-            if is_byte_in(byte, "xuUeabfv") || byte == 39 && get_byte(text, first) != 39
+            if is_byte_in(byte, "xuUeabfv") || byte == 96 || byte == 39 && get_byte(text, first) != 39
                 return true
             end
         end
@@ -608,6 +620,8 @@ end
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
+    elseif is_preserve_block(value)
+        return is_guard(value.children[2]) || is_statement_behind_arrow(value.children[2])
     end
     return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value) || gives_no_value(value) || is_guard_without_value(value)
 end
@@ -913,6 +927,16 @@ end
 function has_new_line(text::String, first::Int, last::Int)
     for place in first:last
         if get_byte(text, place) == 10
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a pattern has more than one line. In its text, a carriage return is the end of a line too.
+function has_line_end(text::String, first::Int, last::Int)
+    for place in first:last
+        if get_byte(text, place) == 10 || get_byte(text, place) == 13
             return true
         end
     end

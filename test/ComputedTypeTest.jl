@@ -293,8 +293,7 @@ end
     @test unique(last.(find_errors(ask_about(make_text("new{typeof(other)}(value)"))))) == ["there is no function other"]
     # For a type that only the run knows, the run looks at the limit.
     text = "abstract type Item end\nstruct Label <: Item\n size::Int\nend\n$limited_box\nfunction run(value)\n return string(typeof(Box(value)))\nend\nfunction hide(value::Any)::Any\n return value\nend\n"
-    @test find_call_differences(text, ["run(Label(1))", "run(hide(Label(1)))"]) == []
-    @test find_call_differences(text, ["run(hide(1))"]) == ["run(hide(1))" => "the type Box{Int64}, whose type parameter is outside of its limit, is not in the language yet"]
+    @test find_call_differences(text, ["run(Label(1))", "run(hide(Label(1)))", "run(hide(1))"]) == []
     @test unique(last.(find_errors(ask_about(replace(text, "Box(value)\n" => "Box(value::Int)\n"))))) == ["T of Box takes only a type below Item, and not Int"]
 end
 
@@ -325,4 +324,116 @@ end
         end
         """
     @test find_call_differences(text, ["run($first, $values)" for first in ("1", "hide(1)", "\"x\"", "hide(\"x\")") for values in ("[1]", "[\"a\"]", "Any[1]", "Any[\"a\"]", "[2.5]", "Int[]")]) == []
+end
+
+const LIMITED_TYPES = """
+    abstract type Shape end
+    struct Circle <: Shape
+        size::Int
+    end
+    struct Keep{T<:Shape}
+        shape::T
+    end
+    mutable struct Pages{T<:Shape,S<:Vector{T}}
+        shape::T
+        list::S
+    end
+    struct Holder{T}
+        value::T
+    end
+    abstract type AbstractPart{T<:Shape} end
+    struct Part{T} <: AbstractPart{Circle}
+        value::T
+    end
+    struct Counted{N<:Shape}
+        value::Int
+    end
+    struct Album{L<:Vector{<:Shape}}
+        list::L
+    end
+    struct Own{T<:Shape}
+        shape::Any
+        function Own(value)
+            return new{typeof(value)}(value)
+        end
+    end
+    function hide(value)::Any
+        return value
+    end
+    function find_type(value)
+        return typeof(hide(value))
+    end
+    function keep(shape::T) where {T}
+        return Keep{T}(shape)
+    end
+    function keep_list(shape::T) where {T}
+        return Album{Vector{T}}([shape])
+    end
+    function keep_all(shape::T) where {T}
+        return Keep{T}[]
+    end
+    function hold(shape::T) where {T}
+        return Holder{Keep{T}}
+    end
+    function is_kept(value, shape::T) where {T}
+        return value isa Keep{T}
+    end
+    function fill_pages(shape::T, item::S) where {T,S}
+        return Pages{T,Vector{S}}(shape, [item])
+    end
+    function show_error(make)
+        try
+            return string("a value ", make())
+        catch exception
+            if exception isa TypeError
+                io = IOBuffer()
+                showerror(io, exception)
+                return string(String(Base.take!(io)), "; ", repr(exception.func), " ", repr(exception.context))
+            end
+            return "another exception"
+        end
+    end
+    """
+
+"Calls that make a type in braces, which only the run knows. Most of them have a type outside of the limit of its type parameter."
+const LIMITED_CALLS = ["Keep{find_type(1)}(1)", "Keep{find_type(1)}", "Keep{find_type(Circle(1))}(Circle(1))", "Keep{find_type(\"a\")}(Circle(1))", "Keep{find_type([1])}([1])", "Keep{find_type((1, 'a'))}((1, 'a'))",
+                       "Keep{find_type((size = 1,))}", "Keep{find_type(Int)}", "Keep{find_type(nothing)}", "Keep{find_type(hide)}", "Keep{hide(Union{Int,String})}", "Keep{hide(Union{})}", "Keep{hide(Shape)}", "Keep{hide(Any)}",
+                       "Keep{hide(Vector)}", "Pages{find_type(1),find_type([1])}", "Pages{find_type(Circle(1)),find_type([1])}", "Pages{find_type(Circle(1)),find_type(1)}", "Pages{find_type(Circle(1)),find_type([Circle(1)])}",
+                       "Holder{Keep{find_type(1)}}", "Vector{Keep{find_type(1)}}", "Vector{Keep{find_type(1)}}()", "Tuple{Int,Keep{find_type(1)}}", "Union{Nothing,Keep{find_type(1)}}",
+                       "AbstractPart{find_type(1)}", "Keep{Holder{find_type(1)}}", "Keep{Keep{find_type(Circle(1))}}", "Own(hide(1))", "Own(hide(Circle(1)))", "Own([hide(1)])", "keep(hide(1))", "keep(hide(Circle(1)))", "keep_list(hide(1))", "keep_list(hide((1, 'a')))", "keep_list(hide([2.5]))",
+                       "keep_list(hide(2.5))", "keep_list(hide(Circle(1)))", "keep_all(hide(1))", "length(keep_all(hide(Circle(1))))", "hold(hide(1))", "hold(hide(Circle(1)))", "is_kept(hide(1), hide(2))", "is_kept(hide(Keep(Circle(1))), hide(Circle(2)))",
+                       "fill_pages(hide(Circle(1)), hide(2))", "fill_pages(hide(Circle(1)), hide(Circle(2)))", "fill_pages(hide(1), hide(2))", "fill_pages(hide(\"a\"), hide(Circle(2)))", "Counted{hide(Circle)}(1)", "Counted{hide(3)}(1)", "Counted{hide(true)}(1)"]
+
+@testset "a type outside of the limit of its type parameter throws the TypeError of Julia" begin
+    @test find_call_differences(LIMITED_TYPES, ["show_error(() -> $call)" for call in LIMITED_CALLS]) == []
+    # The reason of a run that no `catch` stops, also when a `catch` throws the exception again.
+    text, runs = make_call_program(LIMITED_TYPES * "function run_open(text::String)\n return string(keep_list(hide(1)))\nend\nfunction run_again(text::String)\n try\n  return run_open(text)\n catch exception\n  rethrow()\n end\nend\n", String[])
+    for result in run_calls(compile_program(text), ["run_open" => "a", "run_again" => "a"])
+        @test (result.outcome, result.text) == (Giulia.stopped, "the braces of Album have Vector{Int64}, and the limit there is L<:(Vector{<:Shape})")
+    end
+end
+
+@testset "a program that throws such an exception again and again makes no more types" begin
+    # A run can make 65,536 types.
+    text = LIMITED_TYPES * """
+        function run(text::String)
+            count = 0
+            for _ in 1:70000
+                try
+                    keep_list(hide((1, 'a')))
+                catch exception
+                    count += exception isa TypeError
+                end
+            end
+            return string(count, " ", show_error(() -> keep_list(hide((1, 'a')))), " ", typeof(keep(hide(Circle(1)))))
+        end
+        """
+    result = only(run_calls(compile_program(text), ["run" => "a"]; time_limit = 60.0))
+    @test result.text == "70000 TypeError: in Album, in L, expected L<:(Vector{<:Shape}), got Type{Vector{Tuple{Int64, Char}}}; :Album \"L\" Keep{Circle}"
+end
+
+@testset "the facts of a general method with `$make` have the TypeError of such a type" for make in ("Keep{T}", "Holder{Keep{T}}", "Keep{T}[]", "shape isa Keep{T}", "Keep{T}(shape)")
+    text = LIMITED_TYPES * "function make(shape::T) where {T}\n return $make\nend\nfunction make_shape(shape::T) where {T<:Shape}\n return $make\nend\n"
+    list_thrown(slot) = Compiler.read_summary(get_answer(ask_about(text), Compiler.ASK_SUMMARY, slot)).thrown
+    @test "TypeError" in list_thrown("make(Any) where {*}") && !("TypeError" in list_thrown("make_shape(Shape) where {*}"))
 end

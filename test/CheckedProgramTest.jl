@@ -59,6 +59,19 @@ end
               Set(["wrap(Int)", "advance(State)", "test_wrap()", "test_advance()", "test_second_step()", "language ==(Nothing, Int)"])
     end
 
+    @testset "a method that joins a circle of calls is in the message of each function of the circle" begin
+        circle = "function f(x::Int)\n return i()\nend\nfunction i()\n return j(3)\nend\nfunction h()\n return f(3)\nend\nfunction j(x::Any)\n return h()\nend\n"
+        before = make_checked_program(make_program(circle))
+        # The call `j(3)` selects the new method.
+        after = make_checked_program(make_program_like(before.program, circle * "function j(x::Int)\n return h()\nend\n"), before)
+        find_message(checked, slot) = only(checked.checks[slot].errors).message
+        @test find_message(before, "h()") == "h() calls itself through f(Int), i(), j(Any), and none of them has a written result type"
+        @test find_message(after, "h()") == "h() calls itself through f(Int), i(), j(Int), and none of them has a written result type"
+        @test find_message(after, "i()") == "i() calls itself through f(Int), h(), j(Int), and none of them has a written result type"
+        checks = check_program(after.program)
+        @test is_same(after, (; checks, keys = compute_keys(after.program, checks)))
+    end
+
     @testset "what stops a function that can not run" begin
         text = """
             function broken()::Int

@@ -30,6 +30,9 @@ make_checked_program(program::Program, previous::CheckedProgram = EMPTY_PROGRAM)
     if slots !== nothing
         # The methods that block a call with open values are in the answer about the selection. The answer about the caller stays the same when they change.
         append!(slots, (slot for (slot, check) in previous.checks if !isempty(check.blocked_by)))
+        # The message about a circle of calls has a mark, and the answer about the first function of the circle has its methods. So the message can change, and the answer with it does not.
+        has_circle(slot) = haskey(program.definitions, slot) && contains(get_answer_text(questions, slot), Compiler.CIRCLE_MARK)
+        append!(slots, filter(has_circle, [slot for (slot, check) in previous.checks if !isempty(check.errors)]))
         made_slots = get_made_slots(previous.checks, previous.made_callers)
         foreach(table -> foreach(slot -> delete!(table, slot), Iterators.flatten((slots, made_slots))), (checked.checks, checked.keys, checked.records, checked.made_callers))
     end

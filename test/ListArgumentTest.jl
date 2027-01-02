@@ -206,10 +206,10 @@ const REPEATED_ERRORS = [
 
 @testset "the errors of a call of a method that takes each number of values" begin
     @test [body => found for (body, expected) in REPEATED_ERRORS for found in [find_body_errors(body)] if found != [expected]] == []
-    @test find_added_errors("function f(items::T...) where {T}\n    return T\nend\n") == ["a call can leave T without a type, and this place uses it"]
+    @test find_added_errors("function f(items::T...) where {T}\n    return T\nend\n") == []
     # The errors have the order of their places in the text.
-    @test find_added_errors("function f(items::T...) where {T}\n    empty = T[]\n    return absent_size\nend\n") ==
-          ["a call can leave T without a type, and this place uses it", "there is no variable or constant absent_size"]
+    @test find_added_errors("function f(; item::T) where {T}\n    empty = T[]\n    return absent_size\nend\n") ==
+          ["the value of a keyword gives T no type in the language yet, so name T in the type of an argument before the `;`", "there is no variable or constant absent_size"]
     @test find_added_errors("function f(a::T, b::T, items::Vector{T}...) where {T}\n    return 1\nend\n") ==
           ["T is the type of two arguments, and stands in braces only in an argument with `...`. A call without a value there is not in the language yet; write another argument with T " *
            "in braces, or a method for this call"]

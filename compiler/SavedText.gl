@@ -338,7 +338,7 @@ function print_numbers(bound::BoundProgram, groups::Vector{GroupFile}, listed::V
     bytes = UInt8[]
     lines = String[]
     load_things!(bound)
-    for name in FIRST_TYPE:NAME_IS_APPROXIMATE
+    for name in FIRST_TYPE:NAME_PAIR_KEYWORDS
         index = get_entry(bound.thing_places, name)
         if index != 0
             add_method_lines!(lines, bound, index, listed)

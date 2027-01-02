@@ -615,7 +615,7 @@ function make_julia_part(program::Program, type::Int, slots::Vector{Int})
         push!(part, "2")
     elseif type != NAME_DATA_TYPE && is_type_of_types(type) || type == NAME_TYPE_TYPE
         push!(part, "1")
-    elseif leaves_part_open(program, type) && is_primitive_type(ask_tree(program, get_type_name(names, type)))
+    elseif leaves_part_open(program, type) && is_primitive_type(ask_type_signature(program, get_type_name(names, type)))
         push!(part, "4")
     elseif leaves_part_open(program, type) && get_definition_kind(program, type) == NODE_STRUCT
         push!(part, "2")
@@ -670,14 +670,7 @@ function add_text_words!(words::Vector{String}, text::String)
     count = ncodeunits(text)
     push!(words, make_number_text(count))
     for start in 0:div(count, 8)
-        word = 0
-        for place in 1:8
-            index = 8 * start + place
-            if index <= count
-                word = word | (get_byte(text, index) << (8 * (place - 1)))
-            end
-        end
-        push!(words, make_number_text(word))
+        push!(words, make_number_text(join_eight_bytes(text, 8 * start)))
     end
 end
 

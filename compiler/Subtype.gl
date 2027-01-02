@@ -13,7 +13,7 @@ function is_abstract_type(program::Program, type::Int)
     elseif is_array_type(names, type) || is_abstract_array_type(names, type) || is_open_tuple_type(names, type) || is_unknown_type(names, type)
         return true
     end
-    return ask_tree_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)
+    return ask_type_kind(program, type) == NODE_ABSTRACT_TYPE || !has_braces(names, type) && takes_type_parts(program, type)
 end
 
 function is_open_type(program::Program, type::Int)

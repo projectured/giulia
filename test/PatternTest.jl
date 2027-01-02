@@ -86,6 +86,15 @@ end
     @test !has_equal_results("a\3$LIMIT_TEXT\3c", "a\3b\3d") && !has_equal_results("a\3b", "a") && !has_equal_results("a", "b")
 end
 
+# The lines between three quotes lose their common spaces before the pattern is read, and a pattern between two quotes keeps the spaces of its lines.
+@testset "a literal of a pattern with more than one line" begin
+    texts = ["a \"b\" c", "ab  12", "a\n  b\n\n", "a\n    b", "a1", "\"c\\", "\"a\" ", "", "a \$"]
+    calls = ["run_literal_$index" => text for index in eachindex(PATTERN_LITERALS) for text in texts]
+    results = [(result.outcome, result.text) for result in run_calls(COMPILED_PATTERNS, calls)]
+    @test [call => result for (call, result) in zip(calls, results) if result != run_in_julia(STOCK_PATTERNS, call...)[1:2]] == []
+    @test Set(name for ((name, _), (_, text)) in zip(calls, results) if text != "nothing") == Set(first.(calls))
+end
+
 # Places where the engine or PCRE2 had a fault, and the ends of what a pattern can have.
 @testset "chosen patterns" begin
     calls = [("a*?", "", ["aaa", ""]), ("(?:a|)*?", "", ["aab"]), (raw"(ab|b)\w{2}", "", ["xbcd", "abcd"]), (raw".+\R", "", ["ab\r", "ab\r\n"]), (raw"(abc|b\1*)", "", ["b", "ab"]), (raw"(\S{0,2}){1,3}(\.|.)*+b", "", ["a"^200 * "b" * "a"^100]), ("(a|b)+c", "", ["ab"^20_000 * "c"]),

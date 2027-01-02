@@ -63,12 +63,8 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    text = ask(program, ASK_TREE, name)
-    if text == ""
-        return false
-    end
-    kind = get_byte(text, 1)
-    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(text)
+    text = ask(program, ASK_SIGNATURE, name)
+    return starts_type_definition(text) && ends_with_type_parameters(text)
 end
 
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
@@ -78,7 +74,7 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    text = ask(program, ASK_TREE, name)
+    text = ask(program, ASK_SIGNATURE, name)
     return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
 end
 
@@ -184,6 +180,16 @@ end
 # Whether the name of a node can be a type: the name of a type, and the called name of a call such as `Box{T}(value)`.
 function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
+end
+
+# Whether the name of a node can be a type that the code computes before the values of the node: `T` in `T[a, b]`, and `Vector{T}` in `Vector{T}(undef, count)`.
+function names_first_type(node::Node)
+    return node.name != 0 && (is_named_call(node) || node.kind == NODE_TYPED_ARRAY)
+end
+
+# The same for the type of `T[items...]`, which Julia computes after all values of the node.
+function names_list_type(node::Node)
+    return node.name != 0 && node.kind == NODE_LIST_ARRAY
 end
 
 # Put the types into each type of a tree. A type parameter that stands for a value in braces becomes the literal of this value, except at the place of a type.
@@ -517,6 +523,48 @@ function names_unknown_type(names::TextTable, type::Int)::Bool
         return false
     end
     return is_unknown_type(names, type)
+end
+
+# Whether a type that only the run knows can have a type in its braces that is outside of the limit of its type parameter. The run then throws a `TypeError`, as Julia.
+function can_miss_limit(program::Program, type::Int)::Bool
+    names = program.names
+    if is_limit(names, type)
+        return can_miss_limit(program, get_limit_type(names, type))
+    elseif !has_braces(names, type) || !names_unknown_type(names, type)
+        return false
+    end
+    parts = get_type_arguments(names, type)
+    for part in parts
+        if can_miss_limit(program, part)
+            return true
+        end
+    end
+    if !is_struct_name(names, type)
+        return false
+    end
+    parameters = list_type_parameters(program, get_type_family(names, type))
+    filled = get_type_parts(names, fill_open_parts(program, type))
+    for index in 1:length(parts)
+        part = parts[index]
+        if is_limit(names, part)
+            part = get_limit_type(names, part)
+        end
+        limit = replace_parameters(names, parameters[index].children[1].name, parameters, copy_first_types(filled, index - 1))
+        if limit != NAME_ANY && !is_subtype(program, part, limit)
+            return true
+        end
+    end
+    return false
+end
+
+# Whether a type parameter of a type has another limit than `Any`.
+function has_parameter_limits(program::Program, name::Int)
+    for parameter in list_type_parameters(program, name)
+        if parameter.children[1].name != NAME_ANY
+            return true
+        end
+    end
+    return false
 end
 
 # --------------------------------------------------------------------------------------------------------------- the faults of a type
