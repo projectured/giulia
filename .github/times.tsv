@@ -224,6 +224,7 @@ ListPartTest	149
 ListPushTest	25
 ListRuleTest	66
 LiveProfileTest	15
+LoadServerTest	12
 LoadTest	64
 LogProgramTest	92
 LogTest	68
@@ -258,7 +259,7 @@ NamedTupleSelectionTest	22
 NamedTupleTest	25
 NamesTest	4
 NearRowTest	56
-NewServerTest	222
+NewServerTest	210
 NewValueTest	66
 NewestMethodTest	34
 NumberBaseTest	69

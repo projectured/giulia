@@ -101,6 +101,15 @@ read_new_parts(folder, number) = Set(run_store_query(folder, """
 "An answer without the versions of the definitions, which the server in Julia does not number, and which can differ in two stores."
 remove_versions(text) = replace(text, r", \"(?:function_|type_)?version\": (?:\d+|\{[^}]*\})" => "")
 
+"The text of an answer of a server in the language."
+ask_text(send, arguments...; input = "") = remove_versions(last(send(arguments...; input)))
+
+"Whether two servers in the language give the same text and the same numbers for the branch `main`. The numbers of the programs can differ."
+has_same_main(one, other) = all(([], ["--numbers"])) do words
+    show(send) = replace(ask_text(send, "show", "main", words...), r"^# program \d+" => "# program")
+    return show(one) == show(other)
+end
+
 # The names of a list in an answer, and the field with the count of them when they do not fit.
 const COUNTED_LISTS = ["callers" => "caller_count", "used" => "used_count", "calls" => "call_count"]
 
