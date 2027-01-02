@@ -530,6 +530,36 @@ end
     @test share_files([first_file, second_file, "NamesTest", "PrinterTest"], [times]) == [[first_file, "PrinterTest", second_file], ["NamesTest"]] && share_files(["proof"]) == [[]]
 end
 
+@testset "a machine installs the libraries from the cache, and downloads them when the cache does not help" begin
+    mktempdir() do folder
+        # The program stands for `apt-get`. It writes its arguments down, puts a package into its folder in a download, and refuses the packages of a folder while there is a file `refused`.
+        programs = ("sudo" => "#!/bin/bash\nexec \"\$@\"\n", "apt-get" => """
+            #!/bin/bash
+            echo "\$*" >> "$folder/calls"
+            archives=\$(grep -o 'archives=[^ ]*' <<< "\$*" | cut -d= -f2)
+            [ -z "\$archives" ] || touch "\$archives/libllvm22.deb"
+            [[ "\$*" != *--no-download* ]] || [ ! -f "$folder/refused" ]
+            """)
+        foreach(((name, text),) -> (write(joinpath(folder, name), text); chmod(joinpath(folder, name), 0o755)), programs)
+        packages, command = joinpath(folder, "packages"), joinpath(dirname(@__DIR__), ".github", "install-libraries.sh")
+        function install(arguments...)
+            rm(joinpath(folder, "calls"); force = true)
+            @test success(addenv(`bash $command $arguments`, "PATH" => "$folder:$(ENV["PATH"])"))
+            return replace.(readlines(joinpath(folder, "calls")), " -y -q --no-install-recommends" => "", folder => "", " libsqlite3-0 libllvm22 bubblewrap libsdl2-2.0-0" => " all")
+        end
+        as_today = ["update -q", "install --download-only all", "install all"]
+        @test install() == install(packages) == as_today
+        @test install("--download", packages) == ["update -q", "install --download-only -o Dir::Cache::archives=/packages all"]
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"]
+        write(joinpath(folder, "refused"), "")
+        @test install(packages) == ["install --no-download /packages/libllvm22.deb"; as_today]
+    end
+    # Each job that installs the libraries looks into the cache first, and the job before all others fills it.
+    jobs = split(WORKFLOW, r"^  (?=\w+:\n    (?:needs|runs-on|outputs|#))"m)
+    @test [contains(job, r"- [&*]machine\n(?:.*\n)*?      - [&*]packages\n(?:.*\n)*?      - [&*]libraries\n") for job in jobs if contains(job, r"- [&*]libraries\n")] == fill(true, 4)
+    @test findfirst("install-libraries.sh --download", WORKFLOW)[1] < findfirst("\n  build:\n", WORKFLOW)[1]
+end
+
 @testset "a day has one night run" begin
     make_run(; number = 5, title = "night", day = "today", conclusion = "failure") =
         """{"databaseId": $number, "displayTitle": "$title", "createdAt": "$(readchomp(`date -u -d $day +%FT%TZ`))", "conclusion": "$conclusion"}"""
