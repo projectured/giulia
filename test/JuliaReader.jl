@@ -933,17 +933,22 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
-"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter, which no type of the tests has."
+# A name with a small first letter, which no type of the tests has, in the description of a type.
+const VARIABLE_IN_TYPE = r"(^|[{,])\p{Ll}"
+
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter."
 function can_be_run_type(type)
     description = find_description(describe_type, type)
-    return description === nothing || occursin("Typeof {", description) || occursin(r"[{,]\p{Ll}", description)
+    return description === nothing || occursin("Typeof {", description) || occursin(VARIABLE_IN_TYPE, description)
 end
 
 "A type in braces that stands as a value or before the values of a call."
 function describe_value_type(type)
     (HAS_RUN_BRACES[] && Meta.isexpr(type, :curly)) || return describe_type(type)
     description = find_description(describe_type, type)
-    return description === nothing ? string(describe_name(type.args[1]), "{", join(map(describe_run_part, type.args[2:end]), ","), "}") : description
+    # A union with a variable keeps its members as the text has them, also when it has only one.
+    has_open_union = description !== nothing && count_name(type, :Union) > 0 && occursin(VARIABLE_IN_TYPE, description)
+    return description === nothing || has_open_union ? string(describe_name(type.args[1]), "{", join(map(describe_run_part, type.args[2:end]), ","), "}") : description
 end
 
 function describe_run_part(part)
