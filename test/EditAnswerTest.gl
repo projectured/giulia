@@ -758,6 +758,19 @@ function test_merge_brings_repair_to_use_behind_error()
     return true
 end
 
+# An edit can give an abstract type a struct as its supertype while a function reads a field of a value of this type. The values do not get the fields of the struct.
+function test_struct_as_supertype_gives_message()
+    declares(outside_effect)
+    for square in ["struct Square\n    size::Int\nend\n", "mutable struct Square{T}\n    size::T\nend\n"]
+        server = make_test_server()
+        set_main(server, combine_texts(["abstract type Shape end\n\n", square, "\nfunction get_size(shape::Shape)\n    return shape.size\nend\n"]))
+        answer = set_main(server, "abstract type Shape <: Square end\n")
+        check_parts(answer, ["\"errors\": [{\"slot\": \"Shape\", \"line\": 1, \"message\": \"Square is a struct, so it can not be a supertype\"}"])
+        end_test_server(server)
+    end
+    return true
+end
+
 # ------------------------------------------------------------------------------------------------ the limit of an answer
 
 const LONG_NAME_COUNT = 40

@@ -1918,7 +1918,8 @@ function ask_type_signature(program::Program, type::Int)::Node
     return read_tree!(TextReader(text, 1), program.names)
 end
 
-# The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text.
+# The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text. A definition that names a struct has an error, and its
+# type is below `Any`: if it counted as below the struct, the fields of its values would be those of the struct, and the question about such a field would need itself.
 function ask_supertype(program::Program, type::Int)
     text = ask(program, ASK_SIGNATURE, type)
     if text == ""
@@ -1929,8 +1930,14 @@ function ask_supertype(program::Program, type::Int)
     if get_byte(text, reader.place) != NODE_SUPERTYPE
         return NAME_ANY
     end
-    supertype = read_node_start!(reader, program.names)
-    return supertype.name
+    supertype = read_node_start!(reader, program.names).name
+    if is_own_type(program.names, supertype)
+        kind = ask_type_kind(program, supertype)
+        if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
+            return NAME_ANY
+        end
+    end
+    return supertype
 end
 
 # The lines of some nodes of the tree in a slot, counted from the first line of its source.
