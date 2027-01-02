@@ -16,25 +16,36 @@ function check_general_method(program::Program, slot::Int, tree::Node)
     names = program.names
     parameters = get_type_parameters(tree)
     lost_nodes = Node[]
-    lost_messages = String[]
+    lost_names = Int[]
+    is_of_keyword = Bool[]                   # for each of them, whether the type of a keyword names it
     signature = MethodSignature(add_called_type(names, list_node_names(list_argument_nodes(tree)), find_made_type(names, tree)), parameters)
     for index in 1:length(parameters)
         if !is_always_found(names, signature, index) && !has_method_for_rest(program, find_function_name(program, slot), signature, index)
             use = find_parameter_use(names, tree, parameters[index].name)
             if use.kind != NODE_NONE
                 push!(lost_nodes, use)
-                push!(lost_messages, describe_lost_parameter(names, tree, parameters[index].name))
+                push!(lost_names, parameters[index].name)
+                push!(is_of_keyword, gives_type_by_keyword(names, tree, parameters[index].name))
             end
         end
     end
-    put_unknown_types!(program, tree)
+    put_unknown_types!(program, tree)        # the tree names no type parameter after it
     checker = check_tree(program, slot, tree, false, true)
     for index in 1:length(lost_nodes)
-        add_check_error!(checker, lost_nodes[index], lost_messages[index])
+        if is_of_keyword[index]
+            name = get_text(names, lost_names[index])
+            insert_check_error!(checker, lost_nodes[index], combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name,
+                " in the type of an argument before the `;`"]))
+        else
+            # As in Julia, only a call that leaves the type parameter without a type stops, at the place that uses it.
+            name = get_text(names, lost_names[index])
+            add_ordered_warning!(checker, lost_nodes[index].number, combine_texts(["a call can leave ", name, " without a type, and this place uses it, so the run can stop there; `@isdefined(",
+                name, ")` says whether it has one"]))
+        end
     end
     parameter = find_hidden_braces(program, ask_signature(program, slot))
     if parameter != 0
-        add_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
+        insert_check_error!(checker, tree, combine_texts([get_text(program.names, parameter), " is the type of two arguments, and stands in braces only in an argument with `...`. ",
             "A call without a value there is not in the language yet; write another argument with ", get_text(program.names, parameter), " in braces, or a method for this call"]))
     end
     return checker
@@ -71,41 +82,50 @@ function check_parameter_limits!(checker::FunctionChecker)
     end
 end
 
+# Whether one of some obstacles is a method with type parameters in the circle of `Worker.circle`.
+function waits_for_general_method(program::Program, obstacles::Vector{Int})
+    for obstacle in obstacles
+        if find_value(program.worker.circle_places, obstacle) != 0 && has_type_parameters(ask_tree(program, obstacle))
+            return true
+        end
+    end
+    return false
+end
+
 # The answer about a method with type parameters: the errors of its own check. It has no code of its own, because a call runs an exact code of it.
 function write_general_method(program::Program, slot::Int)
     names = program.names
     checker = check_general_method(program, slot, ask_tree(program, slot))
     if program.worker.needed != 0 && length(program.worker.circle) == 0
         return ""
-    elseif program.worker.needed != 0 && has_number(program.worker.circle, checker.obstacle) && has_type_parameters(ask_tree(program, checker.obstacle))
+    elseif program.worker.needed != 0 && waits_for_general_method(program, checker.obstacles)
         # This method waits for a selection that waits for it, or for another method with type parameters that does. No other check says so: a method without type
         # parameters says it itself, and an exact code as the obstacle blocks nothing.
-        checker.obstacle = 0
+        checker.obstacles = Int[]
         add_circle_error!(checker)
     end
     type = NAME_ANY
-    if length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         type = 0                             # the answer about a function that is not valid has no type
     end
-    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacle, remove_unknown_names(names, checker.called_slots), make_function_code(),
+    answer = FunctionAnswer(type, checker.error_nodes, checker.error_messages, checker.obstacles, remove_unknown_names(names, checker.called_slots), make_function_code(),
                             checker.field_nodes, checker.field_names, checker.warning_nodes, checker.warning_messages, String[],
-                            remove_unknown_names(names, checker.value_slots))
+                            remove_unknown_names(names, checker.value_slots), Int[])
     return write_function_answer(program, answer)
 end
 
-# Why a type parameter can have no type. In Julia the value of a keyword gives its type too.
-function describe_lost_parameter(names::TextTable, tree::Node, parameter::Int)
-    name = get_text(names, parameter)
+# Whether the type of a keyword names a type parameter. In Julia the value of the keyword gives its type then.
+function gives_type_by_keyword(names::TextTable, tree::Node, parameter::Int)
     for argument in tree.children[1].children
         if argument.kind == NODE_KEYWORD && count_uses(names, get_argument(argument).children[1].name, parameter, USE_AT_EACH_PLACE) != 0
-            return combine_texts(["the value of a keyword gives ", name, " no type in the language yet, so name ", name, " in the type of an argument before the `;`"])
+            return true
         end
     end
-    return combine_texts(["a call can leave ", name, " without a type, and this place uses it"])
+    return false
 end
 
 # The first type parameter of a struct that a call of its default constructor leaves without a type, as `Holder(nothing)` leaves `T` of a field `value::Union{Nothing,T}`, or 0.
-# Julia throws an `UndefVarError` for each such call.
+# Each such call throws an `UndefVarError`, as in Julia.
 function find_lost_name(program::Program, constructor::Int, struct_name::Int)
     if !is_exact_slot(program.names, constructor)
         return 0
@@ -123,11 +143,11 @@ end
 function describe_lost_name(names::TextTable, struct_name::Int, parameter::Int)
     name = get_text(names, struct_name)
     lost = get_text(names, parameter)
-    return combine_texts(["the values give ", lost, " of ", name, " no type, so write the type in braces behind ", name])
+    return combine_texts(["the values give ", lost, " of ", name, " no type, and no braces behind ", name, " name it"])
 end
 
 # The answer about an exact code whose method is not valid, or "": the method is the obstacle. While the check of the method waits, the answer is "" too.
-# A method whose obstacle is an exact code blocks nothing: the check of each exact code finds this obstacle itself, or it is the obstacle and has the error. A method
+# A method whose obstacles are exact codes blocks nothing: the check of each exact code finds this obstacle itself, or it is the obstacle and has the error. A method
 # with another obstacle and no error of its own blocks only an exact code whose body is valid. Else the body names the error or the obstacle: it can be the reason
 # for the obstacle of the method, as in a circle of `f(x::T)` and `s(1)`, and the method would hide its error.
 function write_blocked_code(program::Program, slot::Int)
@@ -140,7 +160,7 @@ function write_blocked_code(program::Program, slot::Int)
         return ""
     end
     answer = read_function_answer(program, text)
-    if is_function_valid(answer) || length(answer.error_nodes) == 0 && answer.obstacle != 0 && is_exact_slot(program.names, answer.obstacle)
+    if is_function_valid(answer) || length(answer.error_nodes) == 0 && has_only_exact_slots(program.names, list_obstacle_definitions(program, answer.obstacles))
         return ""
     elseif length(answer.error_nodes) == 0
         text = ask(program, ASK_BODY, slot)
@@ -148,7 +168,16 @@ function write_blocked_code(program::Program, slot::Int)
             return ""
         end
     end
-    return write_function_answer(program, FunctionAnswer(0, Int[], String[], definition, Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[]))
+    return write_function_answer(program, FunctionAnswer(0, Int[], String[], [definition], Int[], make_function_code(), Int[], Int[], Int[], String[], String[], Int[], Int[]))
+end
+
+function has_only_exact_slots(names::TextTable, slots::Vector{Int})
+    for slot in slots
+        if !is_exact_slot(names, slot)
+            return false
+        end
+    end
+    return length(slots) > 0
 end
 
 # Whether an exact code stops, and its method has an error of its own. Then the error can be the reason of the stop, so a call of the exact code has no result type, as
@@ -405,17 +434,20 @@ end
 # The same is true for the field that a use means. In `entry = Entry(1); entry = read_next(entry); return entry.path`, the variable seems to hold an `Entry` while nobody knows the result type of
 # `read_next`. With the number of the field of `Entry`, the use would keep this field when `read_next` gives a `Leaf` later. So the second check also decides which uses get their field.
 #
+# A value of two types, such as the two results of an `if`, is no error but a warning, and it can come from such a type too. So it gets the second check like an error.
+#
 # The rule of the second check is that of the own check of a method with type parameters: a value without a known type has the hidden type, and what depends on it has no known type too. So an
 # error of the second check holds for each type that these values can have. A function without an obstacle and without an error gets no second check, and no code comes from one.
 
-# Take each error and the field of each use out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
+# Take each error, each value of two types and the field of each use out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
 function drop_unsure_answers!(checker::FunctionChecker)
     program = checker.program
-    has_obstacle = checker.obstacle != 0
+    has_obstacle = length(checker.obstacles) > 0
     has_errors = length(checker.error_nodes) > 0
+    has_messages = has_errors || length(checker.mixed_values) > 0
     if checker.hides_types || !has_obstacle && !has_errors || program.worker.needed != 0 && length(program.worker.circle) == 0
         return
-    elseif !(has_obstacle && has_errors) && !finds_unsure_field(checker)
+    elseif !(has_obstacle && has_messages) && !finds_unsure_field(checker)
         return
     end
     second = make_checker(program, checker.slot, copy_tree(checker.tree), checker.is_request, checker.has_unknown_types, Int[])
@@ -437,6 +469,23 @@ function drop_unsure_answers!(checker::FunctionChecker)
     end
     checker.error_nodes = nodes
     checker.error_messages = messages
+    mixed = MixedValue[]
+    for value in checker.mixed_values
+        if has_mixed_value(second, value)
+            push!(mixed, value)
+        end
+    end
+    checker.mixed_values = mixed
+end
+
+# Whether a check found a value of two types at the same place, with the same types.
+function has_mixed_value(checker::FunctionChecker, found::MixedValue)
+    for value in checker.mixed_values
+        if value.node == found.node && value.part == found.part && value.start == found.start && value.joined == found.joined
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a check found the field of a use whose object can have another type when the types of all values are known.
@@ -566,7 +615,7 @@ function has_open_value(checker::FunctionChecker, types::Vector{Int})
     return false
 end
 
-# The type of the values of two types, as `join_types` gives it, for two values of the check. Two unknown types can be one type, so they have no error, and two tuples
+# The type of the values of two types, as `join_mixed_types` gives it, for two values of the check. Two unknown types can be one type, so nobody knows the type of both, and two tuples
 # can have one type too. The hidden type wins against each other type, so the type of a variable only grows and the passes of a check end.
 function join_value_types(checker::FunctionChecker, type::Int, other::Int)
     names = checker.program.names
@@ -582,8 +631,19 @@ function join_value_types(checker::FunctionChecker, type::Int, other::Int)
                (holds_only(checker.program, joined, NAME_NAMED_TUPLE) || holds_only(checker.program, joined, NAME_TUPLE))
     if (joined == 0 || is_wider) && checker.hides_types && (names_unknown_type(names, type) || names_unknown_type(names, other))
         return get_hidden_type(names)
+    elseif joined == 0
+        return join_mixed_types(checker.program, type, other)
     end
     return joined
+end
+
+# Whether two values of the check have two known types that have no wider one, such as `Int` and `Float64`. The type of both is then one that no value has.
+function mixes_types(checker::FunctionChecker, type::Int, other::Int)
+    names = checker.program.names
+    if type == 0 || other == 0 || join_types(checker.program, type, other) != 0
+        return false
+    end
+    return !checker.hides_types || !names_unknown_type(names, type) && !names_unknown_type(names, other)
 end
 
 # The type of one part of a tuple that the run chooses.

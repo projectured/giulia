@@ -121,19 +121,19 @@ function gives_missing(name::Int, types::Vector{Int})
     return (name == NAME_EQUAL || name == NAME_NOT_EQUAL || name >= NAME_LESS && name <= NAME_GREATER_EQUAL) && has_number(types, NAME_MISSING)
 end
 
-# The method of the program that says when two values of a type are equal, or 0 when the language does: the `==` or the `isequal` for two values of the type, also one
-# that takes an abstract type above it. The language then knows no `hash` that two equal values share, so it has none for the type.
-function find_own_equality(program::Program, type::Int)::Int
+# The methods of the program that say when two values of a type are equal, or none when the language does: the `==` or the `isequal` for two values of the type, also one
+# that takes an abstract type above it. There are two or more when none of them accepts fewer types. The language then knows no `hash` that two equal values share, so it has none for the type.
+function list_own_equalities(program::Program, type::Int)::Vector{Int}
     if !is_own_type(program.names, type)
-        return 0
+        return Int[]
     end
     for name in [NAME_EQUAL, NAME_ISEQUAL]
         methods = read_lines(program, ask(program, ASK_SELECTION, get_slot!(program.names, name, [type, type])))
         if length(methods) > 0
-            return methods[1]
+            return methods
         end
     end
-    return 0
+    return Int[]
 end
 
 # Whether Julia has a method of a function for two values below `AbstractArray`, or for one of them and a number.
@@ -341,7 +341,7 @@ function has_map_name(program::Program, slot::Int)::Bool
 end
 
 function is_map_name(program::Program, name::Int)::Bool
-    return !is_language_name(name) && ask_shown_name(program, name) == "map"
+    return !is_language_name(name) && ask(program, ASK_NAME_ROLE, name) == ROLE_MAP
 end
 
 # The types for which Julia has more constructors than the library and the language, such as the one of `Set("aba")` and of `UnitRange(1, 2.5)`.
@@ -612,7 +612,7 @@ function compute_language_result_type(program::Program, slot::Int)
     answer = read_function_answer(program, text)
     if length(answer.error_messages) > 0
         return make_call_error([answer.error_messages[1]])
-    elseif answer.obstacle != 0
+    elseif length(answer.obstacles) > 0
         return ""
     elseif answer.result_type == NAME_NOTHING && is_placed_slot(program.names, slot)
         # The `convert` never comes back, so each `return` is in code that never runs.
@@ -635,57 +635,89 @@ function names_unchecked_argument(names::TextTable, tree::Node)
     return false
 end
 
-# The definition that blocks a slot which is not valid: for `language !=(Color, Color)` the one that its body needs, and for each other slot that the compiler
+# The definitions that block a slot which is not valid: for `language !=(Color, Color)` those that its body needs, and for each other slot that the compiler
 # makes the one of `find_made_definition`. The code of `default f(Shape)` selects its method, which can be another one than its definition, so without an error
-# of its own it is blocked by the one that this code needs. It is 0 for a slot with a definition of its own, and for an exact code with an error that its types
+# of its own it is blocked by those that this code needs. There is none for a slot with a definition of its own, and for an exact code with an error that its types
 # bring, because the definition of that code has no error. An exact code answers for itself, without a question about its definition: the check of `f(x::T)` with the
 # call `f(nothing)` asks for this slot too, and would then block itself. Only an argument such as `x::Type{Int}` is an error of the definition in each of its codes.
-function find_blocking_method(program::Program, slot::Int)
+function list_blocking_methods(program::Program, slot::Int)
     names = program.names
     definition = find_made_definition(program, slot)
+    definitions = Int[]
+    if definition != 0
+        push!(definitions, definition)
+    end
     is_default = has_slot_start(names, slot, DEFAULT_SLOT_START)
     if has_slot_start(names, slot, NEW_SLOT_START)
         # The struct can be valid when only one type of a union in a field is not. Then the body of the constructor needs that type.
         is_valid = definition != 0 && is_layout_valid(ask_layout(program, definition))
         if program.worker.needed != 0 || !is_valid
-            return definition
+            return definitions
         end
     elseif !is_exact_slot(names, slot) && !has_slot_start(names, slot, LANGUAGE_SLOT_START) && !has_slot_start(names, slot, SPREAD_SLOT_START) && !is_default
-        return definition
+        return definitions
     end
     text = ask(program, ASK_BODY, slot)
     if program.worker.needed != 0 || text == ""
-        return definition
+        return definitions
     end
     answer = read_function_answer(program, text)
-    obstacle = answer.obstacle
     if is_exact_slot(names, slot) && length(answer.error_nodes) > 0
         if definition != 0 && names_unchecked_argument(names, ask_tree(program, definition))
-            return definition
+            return definitions
         end
-        return 0
-    elseif obstacle == 0 || is_default && length(answer.error_nodes) > 0
-        return definition
+        return Int[]
+    elseif length(answer.obstacles) == 0 || is_default && length(answer.error_nodes) > 0
+        return definitions
     end
-    definition = find_made_definition(program, obstacle)
-    if definition == 0 || is_exact_slot(names, obstacle)
-        return obstacle
+    definitions = Int[]
+    visited = [slot]
+    waiting = answer.obstacles
+    while length(waiting) > 0
+        obstacle = pop!(waiting)
+        others = list_waiting_obstacles(program, obstacle)
+        if program.worker.needed != 0
+            return definitions
+        elseif has_number(visited, obstacle)
+            continue
+        elseif length(others) > 0
+            push!(visited, obstacle)
+            add_numbers!(waiting, others)
+            continue
+        end
+        definition = find_made_definition(program, obstacle)
+        if definition == 0 || is_exact_slot(names, obstacle)
+            definition = obstacle
+        end
+        add_number!(definitions, definition)
     end
-    return definition
+    return definitions
+end
+
+# The obstacles of an obstacle that the language makes. Only such a method in a circle has another one of the circle as its obstacle, because the methods of a circle get their answers together.
+function list_waiting_obstacles(program::Program, slot::Int)
+    if !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !has_slot_start(program.names, slot, SPREAD_SLOT_START)
+        return Int[]
+    end
+    text = ask(program, ASK_BODY, slot)
+    if program.worker.needed != 0 || text == ""
+        return Int[]
+    end
+    return read_function_answer(program, text).obstacles
 end
 
 # The same for a reader of the answers, which stands outside of the questions. When the method of an exact code has an error, the answer about the function of the
 # exact code names the method, and it did not ask for the body of the exact code. The body then has an answer only when another question needed it, so this
 # function does not ask for it.
-function find_answered_obstacle(program::Program, slot::Int)
+function list_answered_obstacles(program::Program, slot::Int)
     if is_exact_slot(program.names, slot)
         text = ask(program, ASK_FUNCTION, slot)
         if text != ""
             answer = read_function_answer(program, text)
-            if length(answer.error_nodes) == 0 && answer.obstacle != 0 && answer.obstacle == find_code_definition(program, slot)
-                return answer.obstacle
+            if length(answer.error_nodes) == 0 && has_number(answer.obstacles, find_code_definition(program, slot))
+                return answer.obstacles
             end
         end
     end
-    return find_blocking_method(program, slot)
+    return list_blocking_methods(program, slot)
 end

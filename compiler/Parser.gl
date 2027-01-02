@@ -28,7 +28,7 @@ const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(Li
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `` \\` `` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
@@ -48,9 +48,9 @@ const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(wi
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `` \\` ``, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
-const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
+const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit or a `!` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
 const TEXT_COMMENT_FORM = "write the comment outside of the text"
 const FUNCTION_FORM = "write a function as `function name(argument::Type)`, with an optional `::Type` after it"
@@ -69,6 +69,7 @@ const NAMELESS_RESULT = "Julia gives a function without a name no result type; w
 const PRODUCT_FORM = "write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x`"
 const ASYNC_IN_INDEX = "a task with a block can not stand in an index, because `begin` is the first index there; give the task to a variable first"
 const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`, with one value or one block"
+const PRESERVE_FORM = "write `GC.@preserve` with the names of variables and then one value or one block, as in `GC.@preserve items f(pointer(items))`"
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
 const SPAWN_FORM = "write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, with one value or one block; the pool before it is `:default`, `:interactive` or `:samepool`"
@@ -607,7 +608,7 @@ function starts_with_macro(parser::Parser, node::Node)
 end
 
 # Whether the next tokens are a mark and a statement that starts with a keyword, as in `@inbounds return items[1]`, or `@simd`. A mark before each other statement
-# is that of a value, whose spaces count.
+# is that of a value, whose spaces count. A `@noinline` stands here only before a local function with a name.
 function is_marked_statement(parser::Parser)
     if !is_sign(get_token(parser), NAME_AT)
         return false
@@ -615,12 +616,20 @@ function is_marked_statement(parser::Parser)
     word = get_macro_word_at(parser, parser.place)
     if word == "simd"
         return true
+    elseif word == "noinline"
+        return !parser.is_in_quote && is_named_function_start(parser, parser.place + 2)
     elseif word != "inbounds" && word != "inline"
         return false
     end
     next = parser.tokens[parser.place + 2]
     return get_macro_word_at(parser, parser.place + 2) == "simd" || is_keyword(next, NAME_FOR) || is_keyword(next, NAME_WHILE) || is_keyword(next, NAME_IF) || is_keyword(next, NAME_TRY) ||
            is_keyword(next, NAME_RETURN) || is_keyword(next, NAME_BREAK) || is_keyword(next, NAME_CONTINUE)
+end
+
+# Whether the tokens from a place on are a local function with a name, such as `function add(x)` or `add(x) = x + 1`.
+function is_named_function_start(parser::Parser, place::Int)
+    next = parser.tokens[place]
+    return is_keyword(next, NAME_FUNCTION) && parser.tokens[place + 1].kind == TOKEN_NAME || next.kind == TOKEN_NAME && is_short_method_start(parser, place)
 end
 
 # A statement with a mark before it. The node starts at the mark, and a note keeps the mark. `@simd` can have the word `ivdep` and an `@inbounds` before it.
@@ -683,11 +692,18 @@ function parse_marked_value!(parser::Parser)::Node
     name = take_token!(parser)
     next = parser.tokens[parser.place]
     if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        place = parser.place
+        kept_count = parser.kept_count
         arguments = parse_arguments!(parser)
         if length(arguments) != 1
             return finish_other(parser, start, MARK_FORM)
         end
         value = arguments[1]
+        if !parser.has_fault && (value.kind == NODE_ASSIGNMENT || value.kind == NODE_KEYWORD || value.kind == NODE_OTHER && get_text(parser.names, value.name) == ASSIGNMENT_FORM)
+            # `@inbounds(items[1] = 2)` is `@inbounds (items[1] = 2)`, because the parentheses of a macro hold an expression and no keyword.
+            go_back!(parser, place, kept_count)
+            value = parse_parentheses!(parser)
+        end
     elseif next.first == name.last + 1
         skip_statement!(parser)
         return finish_other(parser, start, MARK_FORM)
@@ -696,7 +712,7 @@ function parse_marked_value!(parser::Parser)::Node
     end
     if value.kind == NODE_OTHER
         return value
-    elseif !can_follow_mark(parser.text, value) || value.kind == NODE_ASSIGNMENT && is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+    elseif !can_follow_mark(parser.text, value)
         return finish_other(parser, start, MARK_FORM)
     end
     value.first = start.first
@@ -1005,13 +1021,15 @@ end
 
 # Whether a node is a `begin` block or a `let`. As the last value of a function, its value needs a `return`.
 function is_block_of_lines(node::Node)::Bool
-    return node.kind == NODE_LET || node.kind == NODE_BLOCK && node.name == 0
+    return node.kind == NODE_LET || node.kind == NODE_BLOCK && node.name == 0 || is_preserve_block(node) && is_block_of_lines(node.children[2])
 end
 
 # Whether an expression is only a statement: it stands where a value can stand, and gives none.
 function is_statement(node::Node)::Bool
     if is_conditional(node)
         return is_statement(node.children[2].children[1]) && is_statement(node.children[3].children[1])
+    elseif is_preserve_block(node)
+        return node.children[2].kind != NODE_ASSIGNMENT && is_statement(node.children[2])
     end
     return node.kind == NODE_ASSIGNMENT || is_jump(node) || node.kind == NODE_LABEL || node.kind == NODE_IF ||
            node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || gives_no_value(node)
@@ -2074,9 +2092,13 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !has_sign_before_value(parser)
+        # As in Julia, `+0x1f` is a number, and `-0x1f` is the minus before one.
+        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10 && !is_power_text(parser.text, next.first, next.last)
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && (!is_based || start.name == NAME_PLUS)) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
-            if next.kind == TOKEN_OTHER_NUMBER
+            if is_based
+                return parse_value_types!(parser, start, parse_product!(parser, start, make_based_number(parser, start, next)))
+            elseif next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
             end
             return parse_value_types!(parser, start, parse_product!(parser, start, make_integer(parser, start)))
@@ -3241,6 +3263,8 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
             return finish_other(parser, start, DOTTED_CALL_FORM)
         end
         return finish_dotted_call(parser, start, call)
+    elseif is_sign(token, NAME_AT) && is_preserve_start(parser, object)
+        return parse_preserve!(parser, start)
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
@@ -3365,8 +3389,8 @@ function parse_value!(parser::Parser)::Node
         return parse_product!(parser, start, make_integer(parser, start))
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
-        if get_base(parser.text, start.first) != 10
-            return parse_product!(parser, start, make_based_number(parser, start))
+        if get_base(parser.text, start.first) != 10 && !is_power_text(parser.text, start.first, start.last)
+            return parse_product!(parser, start, make_based_number(parser, start, start))
         end
         return parse_product!(parser, start, make_float(parser, start))
     elseif start.kind == TOKEN_TEXT
@@ -3683,6 +3707,67 @@ function parse_task!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CALL, task_name, children)
 end
 
+# Whether the `@` here starts the name of `GC.@preserve`. `object` is what stands before the `.`.
+function is_preserve_start(parser::Parser, object::Node)
+    name = parser.tokens[parser.place + 1]
+    return object.kind == NODE_NAME && get_text(parser.names, object.name) == "GC" && name.kind == TOKEN_NAME && name.first == parser.tokens[parser.place].last + 1 &&
+           get_text(parser.names, name.name) == "preserve"
+end
+
+# A `GC.@preserve`, from its `@` on. `start` is the `GC`. As in Julia, each part of the line but the last one is a variable, and the value behind them goes on to the end of its line.
+function parse_preserve!(parser::Parser, start::Token)::Node
+    take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    variables = Node[]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        variables = parse_arguments!(parser)
+        if length(variables) == 0
+            return finish_other(parser, start, PRESERVE_FORM)
+        end
+        value = pop!(variables)
+    elseif next.first == name.last + 1
+        skip_statement!(parser)
+        return finish_other(parser, start, PRESERVE_FORM)
+    else
+        while has_preserved_name(parser)
+            token = take_token!(parser)
+            push!(variables, Node(NODE_NAME, token.name, Node[], token.first, token.last, token.line, 0, 0, 0))
+        end
+        value = parse_macro_value!(parser)
+        parser.async_end = parser.place
+    end
+    for variable in variables
+        if variable.kind != NODE_NAME
+            return finish_other(parser, start, PRESERVE_FORM)
+        end
+    end
+    if value.kind == NODE_OTHER
+        return value
+    elseif value.kind == NODE_NONE || value.kind == NODE_KEYWORD || value.kind == NODE_SPLAT
+        return finish_other(parser, start, PRESERVE_FORM)
+    end
+    last = name.last
+    if length(variables) > 0
+        last = variables[length(variables)].last
+    end
+    call = Node(NODE_CALL, NAME_PRESERVE, variables, start.first, last, start.line, 0, 0, 0)
+    return finish_node(parser, start, NODE_BLOCK, NAME_PRESERVE, [call, make_block_statement(parser.text, value)])
+end
+
+# Whether the next token is a name with one more value behind it in the line. As in a list, a space stands between the two, and a sign can start the value, as in `GC.@preserve items -count`.
+function has_preserved_name(parser::Parser)
+    name = parser.tokens[parser.place]
+    next = parser.tokens[parser.place + 1]
+    if name.kind != TOKEN_NAME || next.first == name.last + 1
+        return false
+    end
+    parser.place = parser.place + 1
+    has_value = next.kind == TOKEN_SIGN && is_next_value_sign(parser) || has_other_value(parser, false)
+    parser.place = parser.place - 1
+    return has_value
+end
+
 # The symbol before the value of a macro, or a `NODE_NONE`: the order of an `@atomic`, or the pool of threads of a `@spawn`. Without one more value in the line, the symbol is the value itself.
 function parse_macro_symbol!(parser::Parser, is_order::Bool)::Node
     place = parser.place
@@ -3727,7 +3812,18 @@ function parse_symbol!(parser::Parser, start::Token)::Node
     is_open = token.name == NAME_LEFT_PARENTHESIS || token.name == NAME_LEFT_BRACKET || token.name == NAME_LEFT_BRACE
     is_end = token.name == NAME_RIGHT_PARENTHESIS || token.name == NAME_RIGHT_BRACKET || token.name == NAME_RIGHT_BRACE || token.name == NAME_COMMA ||
              token.name == NAME_SEMICOLON
-    if token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD && token.name != NAME_TRUE && token.name != NAME_FALSE || is_symbol_token(parser, token)
+    if token.kind == TOKEN_KEYWORD && (token.name == NAME_TRUE || token.name == NAME_FALSE)
+        # As in Julia, `:true` is `:(true)`, which is the value `true` and no symbol.
+        if parser.is_in_quote
+            take_token!(parser)
+            return finish_other(parser, start, QUOTE_IN_QUOTE)
+        end
+        value = 0
+        if take_token!(parser).name == NAME_TRUE
+            value = 1
+        end
+        return finish_node(parser, start, NODE_BOOL, value, Node[])
+    elseif token.kind == TOKEN_NAME || token.kind == TOKEN_KEYWORD || is_symbol_token(parser, token)
         take_token!(parser)
         if is_value_mark(get_text(parser.names, token.name))
             return finish_other(parser, start, SYMBOL_OF_VALUE_FORM)
@@ -3747,7 +3843,7 @@ function parse_symbol!(parser::Parser, start::Token)::Node
         return make_node(NODE_NONE, 0, Node[])
     elseif is_sign && token.name == NAME_AT
         return fail!(parser, QUOTED_CALL_FORM)
-    elseif token.kind == TOKEN_KEYWORD || is_sign && !is_open
+    elseif is_sign && !is_open
         take_token!(parser)
     elseif has_only_sign(parser, token)
         take_token!(parser)
@@ -3857,7 +3953,11 @@ function parse_parentheses!(parser::Parser)::Node
         if is_rule
             if parser.async_end == parser.place
                 # Julia reads the `for` of `(@async f(x) for x in items)` as a part of the task, but not in a call.
-                parts[last] = finish_other(parser, part_start, ASYNC_FORM)
+                form = ASYNC_FORM
+                if is_preserve_block(parts[last])
+                    form = PRESERVE_FORM
+                end
+                parts[last] = finish_other(parser, part_start, form)
             else
                 parts[last] = parse_generator!(parser, part_start, parts[last])
             end
@@ -4024,25 +4124,25 @@ function make_integer(parser::Parser, start::Token)
     return node
 end
 
-# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`.
-function make_based_number(parser::Parser, token::Token)
+# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`. `start` is the token, or the `+` before it.
+function make_based_number(parser::Parser, start::Token, token::Token)
     base = get_base(parser.text, token.first)
     digits = read_based_digits(parser.text, base, token.first + 2, token.last)
     width = find_number_width(base, digits)
     if length(digits) == 0 || width > 64 || base == 16 && peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
-        return finish_other(parser, token, NUMBER_FORM)
+        return finish_other(parser, start, NUMBER_FORM)
     end
     number = 0
     for digit in digits
         number = number * base + digit
     end
     type = get_number!(parser.names, combine_texts(["UInt", make_number_text(width)]))
-    value = finish_node(parser, token, NODE_INTEGER, number, Node[])
+    value = finish_node(parser, start, NODE_INTEGER, number, Node[])
     if number < 0
         # An `Int` holds these 64 bits only as a negative number.
-        return finish_node(parser, token, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, token, NODE_NAME, type, Node[]), value])
+        return finish_node(parser, start, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, start, NODE_NAME, type, Node[]), value])
     end
-    return finish_node(parser, token, NODE_CALL, type, [value])
+    return finish_node(parser, start, NODE_CALL, type, [value])
 end
 
 # The base of a number that starts at a place with `0x`, `0o` or `0b`, or 10 for each other text.
@@ -4110,7 +4210,10 @@ function make_float(parser::Parser, start::Token)
         width = 32
         type = "Float32"
     end
-    if is_infinity_bits(read_float_bits(parser.text, node.first, node.last), width)
+    bits = read_float_bits(parser.text, node.first, node.last)
+    if bits == NO_FLOAT_BITS
+        return finish_other(parser, start, NUMBER_FORM)
+    elseif is_infinity_bits(bits, width)
         return finish_other(parser, start, combine_texts(["the number does not fit into a `", type, "`"]))
     end
     node.name = get_number!(parser.names, get_text_part(parser.text, node.first, node.last))
@@ -4218,15 +4321,55 @@ function parse_text_value!(parser::Parser, lexer::Lexer)::Node
     name = get_number!(parser.names, get_text_part(parser.text, first + 1, last))
     if name <= LAST_KEYWORD || name == NAME_IN || name == NAME_ISA
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_VALUE_FORM), Node[], first, last, line, 0, 0, 0)
-    elseif continues_name(peek(lexer, 0)) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
+    elseif continues_name(lexer.text, last + 1) && !(peek(lexer, 0) == 33 && peek(lexer, 1) == 61)
         return Node(NODE_OTHER, get_number!(parser.names, TEXT_NAME_FORM), Node[], first, last, line, 0, 0, 0)
     end
     return Node(NODE_NAME, name, Node[], first + 1, last, line, 0, 0, 0)
 end
 
-# Whether Julia can read a byte after a name as a part of the name. A byte from 128 on belongs to a letter that no name of the language has.
-function continues_name(byte::Int)
-    return byte >= 128 || byte == 33 || is_name_start(byte) || is_digit(byte)
+# Whether the letter at a place behind a name in a text ends the text with an error, as in Julia, which takes it as a part of the name or refuses it.
+function continues_name(text::String, place::Int)
+    byte = peek_byte(text, place)
+    return byte >= 128 && !is_sign_letter(text, place) || byte == 33 || is_name_start(byte) || is_digit(byte)
+end
+
+# Whether Julia takes the letter of two or three bytes at a place behind a name in a text: a letter that starts an operator, such as `→` and `·`, or one that no name can
+# have, such as `…` and `«`. It refuses each other sign, such as `—`. Each range has the first and the last code point. The signs are those of the Latin letters, those from
+# U+2000 to U+2BFF, and those of Chinese and Japanese texts. Another sign of Julia, such as U+FF08, is an error here.
+function is_sign_letter(text::String, place::Int)
+    byte = peek_byte(text, place)
+    size = 2
+    point = byte & 31
+    if byte >= 224
+        size = 3
+        point = byte & 15
+    end
+    if byte < 192 || byte >= 240
+        return false
+    end
+    for distance in 1:(size - 1)
+        next = peek_byte(text, place + distance)
+        if next < 128 || next >= 192
+            return false                     # the bytes are no letter
+        end
+        point = point << 6 | next & 63
+    end
+    ranges = [128, 161, 166, 167, 171, 173, 177, 177, 182, 183, 187, 187, 191, 191, 215, 215, 247, 247, 8192, 8207, 8230, 8230, 8232, 8239,
+              8285, 8285, 8287, 8292, 8294, 8303, 8523, 8523, 8592, 8596, 8602, 8606, 8608, 8608, 8610, 8612, 8614, 8614, 8617, 8620, 8622,
+              8622, 8630, 8631, 8634, 8637, 8640, 8641, 8644, 8644, 8646, 8647, 8649, 8649, 8651, 8656, 8658, 8658, 8660, 8660, 8666, 8669,
+              8672, 8672, 8674, 8674, 8692, 8703, 8712, 8717, 8722, 8724, 8727, 8733, 8740, 8746, 8759, 8760, 8762, 8763, 8765, 8766, 8768,
+              8843, 8845, 8860, 8862, 8867, 8873, 8873, 8876, 8876, 8878, 8878, 8880, 8887, 8891, 8893, 8900, 8903, 8905, 8915, 8917, 8959,
+              9023, 9023, 9655, 9655, 10178, 10178, 10183, 10185, 10193, 10194, 10197, 10199, 10214, 10225, 10229, 10231, 10233, 10239, 10496,
+              10520, 10525, 10528, 10564, 10608, 10615, 10615, 10618, 10618, 10679, 10680, 10684, 10684, 10686, 10689, 10721, 10721, 10723,
+              10725, 10740, 10740, 10742, 10743, 10746, 10747, 10759, 10760, 10781, 10781, 10783, 10783, 10786, 10798, 10800, 10813, 10816,
+              10821, 10826, 10840, 10842, 10851, 10854, 10855, 10858, 10969, 10971, 10971, 10986, 10987, 10999, 11002, 11056, 11076, 11079,
+              11084, 12288, 12288, 12296, 12305, 12308, 12315]
+    for index in 1:2:length(ranges)
+        if point >= ranges[index] && point <= ranges[index + 1]
+            return true
+        end
+    end
+    return false
 end
 
 # The value of the code in the parentheses of a text. The code has a parser of its own, and a fault in it is a fault of the whole text.
@@ -4526,7 +4669,7 @@ function find_escaped_byte(letter::Int)
         return 11
     elseif letter == 102
         return 12
-    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39
+    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39 || letter == 96
         return letter
     end
     return 0

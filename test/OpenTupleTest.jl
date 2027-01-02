@@ -665,7 +665,7 @@ const FOUND_TYPES = [
     "return ((1, \"a\")..., x)" => "Tuple{Int,String,Int}",
     "steps = ()\nfor i in 1:x\nsteps = (steps..., i)\nend\nreturn steps" => "Tuple{Vararg{Int}}",
     "steps = ()\nfor i in 1:x\nsteps = (steps,)\nend\nreturn steps" => "Tuple",
-    "steps = (1,)\nif x > 1\nsteps = (1, \"a\")\nend\nreturn steps" => "Tuple",
+    "steps = (1,)\nif x > 1\nsteps = (1, \"a\")\nend\nreturn steps" => "Tuple{Int,Vararg{String}}",
     "value = get_steps()\nif value isa Tuple{Int,Int}\nreturn value\nend\nreturn (0, 0)" => "Tuple{Int,Int}",
     "return typeof(get_steps())" => "DataType",
     "return choose((1, 2))" => "Int",

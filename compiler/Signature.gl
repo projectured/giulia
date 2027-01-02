@@ -135,9 +135,9 @@ function make_signature_call!(checker::FunctionChecker, node::Node)
         push!(types, NAME_ANY)
     end
     call = get_slot!(names, called.name, types)
-    obstacle = find_question_obstacle(program, call)
-    if obstacle != 0
-        set_obstacle!(checker, obstacle, node)
+    obstacles = list_question_obstacles(program, call)
+    if length(obstacles) > 0
+        add_obstacles!(checker, obstacles, node)
         return false
     end
     # The check of a value clears its slot, so the call names the methods in a second value, which has no code.

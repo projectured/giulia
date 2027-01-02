@@ -524,6 +524,253 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lists
 
+# Each form whose text can have a word that the content of the thing does not have: names of things, fields and macros, a method inside a struct, and names that two things share.
+const SEARCHED_PROGRAM = """
+    # Cuts a text at the limit_of_cut.
+    macro cut_at(limit, target)
+        return :(\$limit + cut)
+    end
+
+    @cut_at 100 begin
+        struct Corner
+            size::Int
+            place::Int = LARGEST
+        end
+
+        const LARGEST = 100
+        abstract type Figure end
+    end
+
+    \"\"\"
+        Frame(width, height)
+
+    A frame with two sides.
+    \"\"\"
+    struct Frame
+        width::Int
+        height::Int
+        Frame(width::Int) = new(width, 2width)
+        global function make_tall_frame(height::Int)
+            return new(1, height)
+        end
+    end
+
+    mutable struct Holder{Inner}
+        value::Inner
+        width::Int
+    end
+
+    # Reads the area of one, and not sin(α_angle).
+    function read_area(frame::Frame)
+        requires(frame.width > 0)
+        provides(area -> area >= frame.height || frame.height < 0)
+        return frame.width * frame.height
+    end
+
+    Base.show(io::IO, frame::Frame) = print(io, "Frame of ", frame.width, '\\n', "é ÿ \\n_text")
+
+    function double_width(shape)
+        return 2shape.width
+    end
+
+    function fill_holder!(holder::Holder{Frame}, extra2::Int)
+        holder.width = 3holder.width + extra2 + LARGEST
+        holder.value = make_tall_frame(read_area(Frame(2)))
+        return Corner(1, 2).place + 0x1F
+    end
+    """
+
+# A thing with its lines. The name of the thing in the store is the same in each memory, and its place there is not.
+function describe_found_lines(bound::BoundProgram, index::Int, lines::Vector{String})::String
+    return combine_texts([get_text(bound.program.names, bound.things[index].number), ":", join_texts(lines, "|")])
+end
+
+# The definitions and the lines that a search in the text of each definition finds.
+function search_each_definition(bound::BoundProgram, text::String)::String
+    found = String[]
+    for group in list_group_files(bound)
+        comment = show_group_comment(bound, group.index)
+        if find_part(comment, text, 1) != 0
+            push!(found, describe_found_lines(bound, group.index, find_lines_with(comment, text)))
+        end
+        for index in list_definitions!(bound, group.index)
+            shown = show_own_definition(bound, index)
+            if find_part(shown, text, 1) != 0
+                push!(found, describe_found_lines(bound, index, find_lines_with(shown, text)))
+            end
+        end
+    end
+    return join_texts(found, "\n")
+end
+
+function describe_found_texts(bound::BoundProgram, texts::Vector{FoundText})::String
+    found = String[]
+    for text in texts
+        push!(found, describe_found_lines(bound, text.thing, text.lines))
+    end
+    return join_texts(found, "\n")
+end
+
+# Each part of up to 20 bytes that starts at some places of the shown texts. The places of the first loop leave no word out.
+function list_searched_parts(bound::BoundProgram)::Vector{String}
+    parts = String[]
+    step = 1
+    for group in list_group_files(bound)
+        for index in list_definitions!(bound, group.index)
+            for line in split_lines(show_own_definition(bound, index))
+                first = 1
+                while first <= ncodeunits(line)
+                    step = rem(7 * step + 3, 101)
+                    last = first + rem(step, 20)
+                    if last > ncodeunits(line)
+                        last = ncodeunits(line)
+                    end
+                    push!(parts, get_text_part(line, first, last))
+                    first = first + 1 + rem(step, 4)
+                end
+            end
+        end
+    end
+    return parts
+end
+
+# Open the program of a branch new, so that the memory has nothing but what the search brings.
+function check_searched_branch(server::TestServer, branch::String)::Int
+    store = open_test_store(server)
+    number = get_read_program(store, make_holder(), branch)
+    complete = open_read_program(store, make_holder(), branch, number)
+    searched = open_read_program(store, make_holder(), branch, number)
+    parts = list_searched_parts(complete)
+    for word in ["cut_at", "limit_of_cut", "LARGEST", "SHARED", "Frame", "make_tall_frame", "sin(α_angle)", "α_ang", "(α", "requires", "provides", "extra", "extra2", "size", "new", "nothing_has_this", "2width", "main"]
+        push!(parts, word)
+    end
+    for part in parts
+        found = describe_found_texts(searched, find_definitions(searched, part, make_group_part(Int[]), 1000000))
+        expected = search_each_definition(complete, part)
+        if found != expected
+            error(combine_texts(["the search for ", part, " on ", branch, " finds\n", found, "\nand not\n", expected]))
+        end
+    end
+    disconnect_store!(store)
+    return length(parts)
+end
+
+# The store finds the definitions that can have a word, so `list` makes the text of no other one. The answer is the same.
+function test_list_finds_in_the_store_what_each_text_has()
+    declares(outside_effect)
+    server = make_test_server()
+    change_query(server, "main", "set", String[], SEARCHED_PROGRAM)
+    change_query(server, "main", "set", ["other.gl"], "# The comment of a group.\n\nconst SHARED_PLACE = 1\n\nfunction use_shared()\n    return SHARED_PLACE + 1\nend")
+    count = check_searched_branch(server, "main")
+    ask_good(server, ["branch", "agent-a", "main"], "")
+    change_query(server, "agent-a", "rename", ["SHARED_PLACE", "LARGEST"], "")
+    change_query(server, "agent-a", "rename", ["Frame.width", "breadth"], "")
+    change_query(server, "agent-a", "rename", ["read_area", "measure_frame"], "")
+    change_query(server, "agent-a", "delete", ["fill_holder!"], "")
+    count = count + check_searched_branch(server, "agent-a") + check_searched_branch(server, "main")
+    if count < 600
+        error(combine_texts(["only ", make_number_text(count), " searches"]))
+    end
+    end_test_server(server)
+    return true
+end
+
+function count_shown_texts(bound::BoundProgram)::Int
+    count = 0
+    for shown in bound.shown_texts
+        if shown.version != 0
+            count = count + 1
+        end
+    end
+    return count
+end
+
+function test_list_makes_only_the_texts_that_can_have_a_word()
+    declares(outside_effect)
+    server = make_large_query_server()
+    store = open_test_store(server)
+    bound = open_read_program(store, make_holder(), "main", get_read_program(store, make_holder(), "main"))
+    texts = find_definitions(bound, "measure_17(", make_group_part(Int[]), 1000000)
+    check_text(describe_found_texts(bound, texts), describe_found_lines(bound, find_things(bound, "measure_17()")[1], ["function measure_17()"]))
+    count = count_shown_texts(bound)
+    if count > QUERY_MEASURE_COUNT
+        error(combine_texts(["the search made ", make_number_text(count), " texts"]))
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
+# The first functions `work_…` of the large program, each with the word `border` in its comment.
+function make_border_functions(count::Int)::String
+    parts = String[]
+    for index in 1:count
+        push!(parts, combine_texts(["# At the border.\nfunction work_", make_number_text(index), "()\n return wrap(LIMIT)\nend\n"]))
+    end
+    return combine_texts(parts)
+end
+
+# Give a count of functions the word `border`, and search for it. The store finds these functions, or the search makes the text of each definition.
+function check_border_search(server::TestServer, count::Int, is_from_store::Bool)
+    change_query(server, "main", "set", String[], make_border_functions(count))
+    store = open_test_store(server)
+    number = get_read_program(store, make_holder(), "main")
+    searched = open_read_program(store, make_holder(), "main", number)
+    complete = open_read_program(store, make_holder(), "main", number)
+    texts = find_definitions(searched, "border", make_group_part(Int[]), 1000000)
+    made_count = count_shown_texts(searched)
+    check_text(describe_found_texts(searched, texts), search_each_definition(complete, "border"))
+    if length(texts) != count
+        error(combine_texts(["the search found ", make_number_text(length(texts)), " and not ", make_number_text(count), " definitions"]))
+    end
+    if is_from_store != (made_count == count) || !is_from_store && made_count < QUERY_WORK_COUNT + QUERY_MEASURE_COUNT
+        error(combine_texts(["the search for ", make_number_text(count), " definitions made ", make_number_text(made_count), " texts"]))
+    end
+    disconnect_store!(store)
+end
+
+# When a word is in many definitions, the store brings nothing but more work, so the search makes the text of each definition.
+function test_list_of_a_word_in_many_definitions_reads_each_text()
+    declares(outside_effect)
+    server = make_large_query_server()
+    check_border_search(server, 80, true)
+    check_border_search(server, 200, false)
+    store = open_test_store(server)
+    texts = load_searched_texts!(open_read_program(store, make_holder(), "main", get_read_program(store, make_holder(), "main")).program.store)
+    for limit in [199, 200, 201]
+        if length(find_texts_with(texts, "border", limit)) != 200
+            error(combine_texts(["with the limit ", make_number_text(limit), " the search finds ", make_number_text(length(find_texts_with(texts, "border", limit))), " texts"]))
+        end
+    end
+    disconnect_store!(store)
+    end_test_server(server)
+    return true
+end
+
+# The server keeps the texts for the next search. A later program can have a text that the store had before, so its number does not say that it is new.
+function test_list_finds_what_the_edits_after_a_search_wrote()
+    declares(outside_effect)
+    server = make_test_server()
+    change_query(server, "main", "set", String[], "function make_apple()\n    return 1\nend\n\nfunction use_fruit()\n    return make_apple()\nend")
+    apples = "{\"definitions\": [{\"slot\": \"make_apple()\", \"lines\": [\"function make_apple()\"]}, {\"slot\": \"use_fruit()\", \"lines\": [\"return make_apple()\"]}]}"
+    plums = "{\"definitions\": [{\"slot\": \"make_plum()\", \"lines\": [\"function make_plum()\"]}]}"
+    nothing_found = "{\"definitions\": []}"
+    check_text(ask_query(server, ["list", "main", "apple"]), apples)
+    change_query(server, "main", "rename", ["make_apple", "make_pear"], "")
+    check_text(ask_query(server, ["list", "main", "apple"]), nothing_found)
+    check_text(ask_query(server, ["list", "main", "make_pear()"]), "{\"definitions\": [{\"slot\": \"make_pear()\", \"lines\": [\"function make_pear()\"]}, {\"slot\": \"use_fruit()\", \"lines\": [\"return make_pear()\"]}]}")
+    change_query(server, "main", "set", String[], "function make_plum()\n    return 2\nend")
+    check_text(ask_query(server, ["list", "main", "plum"]), plums)
+    change_query(server, "main", "rename", ["make_pear", "make_apple"], "")
+    check_text(ask_query(server, ["list", "main", "apple"]), apples)
+    change_query(server, "main", "delete", ["make_plum"], "")
+    check_text(ask_query(server, ["list", "main", "plum"]), nothing_found)
+    change_query(server, "main", "set", String[], "function make_plum()\n    return 2\nend")
+    check_text(ask_query(server, ["list", "main", "plum"]), plums)
+    end_test_server(server)
+    return true
+end
+
 function test_list_gives_the_groups_and_the_definitions_of_a_group()
     declares(outside_effect)
     server = make_query_server()

@@ -1,4 +1,4 @@
-# The days and the moments of the library, which Julia has in the package `Dates`: how to make, read, write, compare and move them. Stock Julia runs the same calls.
+# The days and the moments of the library, which Julia has in the package `Dates`: how to make, compare and move them. Stock Julia runs the same calls. `DateTextTest` has the texts with a format.
 
 load_helpers("DateComparison")
 
@@ -30,28 +30,6 @@ const DATE_FUNCTIONS = """
         end
     end
 
-    function read_day(text::String, form::String)::String
-        try
-            if form == ""
-                return string(Date(text))
-            end
-            return string(Date(text, form))
-        catch exception
-            return sprint(showerror, exception)
-        end
-    end
-
-    function read_moment(text::String, form::String)::String
-        try
-            if form == ""
-                return string(DateTime(text))
-            end
-            return string(DateTime(text, form))
-        catch exception
-            return sprint(showerror, exception)
-        end
-    end
-
     function compare_periods(one::Period, periods::Vector{Period})::String
         results = String[]
         for other in periods
@@ -64,10 +42,6 @@ const DATE_FUNCTIONS = """
         return join(results, ", ")
     end
     """
-"The bodies with another result than in stock Julia. Julia writes a name of a package with its module, as `Dates.Date(\"2026-11-24\")`, and Giulia has no modules. The message of an `InexactError` has another form."
-compare_dates(bodies) = compare_bodies(DATE_LIBRARY, DATE_FUNCTIONS, bodies; julia_head = DATE_HEAD, forget = text -> replace(text, "Dates." => "", r"InexactError: .*" => "InexactError"))
-"A body that joins the texts of a call for each value of a list. `names` are the names of a value in the call."
-write_loop(call, names, list) = "lines = String[]\nfor $names in $list\n    push!(lines, $call)\nend\nreturn join(lines, \"\\n\")"
 
 # The first and the last days of a year, the 29th of February with and without a leap day, days before 1970, before the year 1 and after the year 9999, and days that do not exist.
 const DAYS = [(1970, 1, 1), (2026, 11, 24), (2024, 2, 29), (2000, 2, 29), (1969, 12, 31), (1, 1, 1), (0, 12, 31), (0, 2, 29), (-5, 3, 1), (12345, 6, 7), (2026, 2, 29), (1900, 2, 29), (2026, 13, 1), (2026, 0, 1), (2026, 4, 31), (2026, 4, 0)]
@@ -108,20 +82,6 @@ const MOVES = [[write_loop("string(day + $period, \" \", day - $period, \" \", $
                             "[(string(period), repr(period)) for period in $COMPARED_PERIODS]", "Week(1) == Day(7), Year(1) > Month(11), Hour(1) < Minute(61), length(unique(Period[Week(1), Day(7), Hour(1)]))"]);
                write_loop("compare_periods(one, $COMPARED_PERIODS)", "one", COMPARED_PERIODS)]
 
-const FORMATS = ["yyyy-mm-dd", "d u HH:MM", "d u", "HH:MM", "yyyy", "yyyy-mm", "yyyy-mm-ddTHH:MM:SS", "yyyymmdd", "HHMMSS", "y-m-d", "yy", "YY", "YYYYYY", "mmm", "S.s", "S.ss", "S.sss", "S.ssss", "sss", "\\d\\a\\y d", "\\\\ d", "", "é d ü",
-                 "yyyy-mm-dd HH:MM", "yyyy y", "\\dd", "d\\"]
-const FORMAT_MOMENTS = ["DateTime(2026, 1, 2, 3, 4, 5, 60)", "DateTime(2026, 11, 24, 23, 59, 59, 7)", "DateTime(-5, 3, 1)", "DateTime(12345, 6, 7, 0, 0, 0, 500)"]
-
-const WRITTEN_TIMES = [[write_loop("format($moment, form)", "form", repr(FORMATS)) for moment in FORMAT_MOMENTS]; write_body("format(Date(2026, 1, 2), \"yyyy-mm-dd u d\")")]
-
-const MOMENT_TEXTS = ["2026-10-22T07:12:00", "2026-13-22T07:12:00", "yesterday", "2026-10-22", "2026-10-22T07", "2026-10-22T", "2026-10-22T07:12:00Z", "2026-10-22T07:12:00.5", "2026-10-22T07:12:00.1234", "2026-10-22T07:12:00.1230",
-                      "2026-2-3T4:5:6", "2026-002-3", "", "2026", "-2026-01-01", "+2026-01-01", "-", "20é6-01-01", "2026-10-22 07:12:00", "2026-02-29", "99999999999999999999-01-01", "2026-10-22T24:00:00", "2026-10-22T24:00:01", "２０２６"]
-const TEXTS_AND_FORMATS = [[("22 Oct 2026", "d u y"), ("22 oct 2026", "d u y"), ("22 October 2026", "d u y"), ("22 é 2026", "d u y"), ("20261022", "yyyymmdd"), ("2026102", "yyyymmdd"), ("202610220", "yyyymmdd"), ("Oct22", "uuudd"), ("7:5", "H:M"),
-                           ("7;5", "H:M"), ("1.5", "S.s"), ("1.05", "S.s"), ("1.0505", "S.s"), ("1.0500", "S.s"), ("10512", "SSsss"), ("day 5", "\\d\\a\\y d"), ("dau 5", "\\d\\a\\y d"), ("5é7", "déH"), ("5", "d d"), ("5 6", "d d"), ("+5-1", "y-m"),
-                           ("1 2", "m m")]; [(text, "yyyy-mm-ddTHH:MM:SS") for text in MOMENT_TEXTS]; [(text, "") for text in MOMENT_TEXTS]]
-
-const READ_TIMES = [[write_loop("$name(text, form)", "(text, form)", repr(TEXTS_AND_FORMATS)) for name in ("read_moment", "read_day")]; write_body("DateTime(rstrip(\"2026-10-22T07:12:00Z\", 'Z'), \"yyyy-mm-ddTHH:MM:SS\")")]
-
 const COMPARED_TIMES = ["a = Date(2026, 11, 24)\nb = Date(1950, 1, 2)\nc = DateTime(2026, 11, 24)\ne = DateTime(2026, 11, 24, 0, 0, 0, 1)\n" * write_body(call) for call in (
     "(a == b, a == c, c == a, a == e, a != b, isequal(a, c), hash(a) == hash(c), a === Date(2026, 11, 24))", "(a < b, b < a, a < c, a < e, e > a, a <= c, isless(b, e))", "[string(x) for x in sort([a, b])], [string(x) for x in sort([e, c])]",
     "Union{Date,DateTime}[a, e]", "Any[a, e, Day(1)]", "[repr(x) for x in [c, e]]", "length(Dict(a => 1, b => 2, Date(2026, 11, 24) => 3)), Dict(a => 1)[Date(2026, 11, 24)]",
@@ -129,8 +89,8 @@ const COMPARED_TIMES = ["a = Date(2026, 11, 24)\nb = Date(1950, 1, 2)\nc = DateT
 const SECONDS_SINCE_1970 = [write_body.("unix2datetime($seconds)" for seconds in ("0", "1782475200", "-1", "1782475200.9999", "-0.5", "-1.0005", "1.0e9", "NaN", "Inf"));
                             write_body.("datetime2unix(DateTime($call))" for call in ("1970", "2026, 6, 26, 12, 0, 0, 5", "1969, 12, 31, 23, 59, 59, 999"))]
 
-@testset "days, moments, periods and their texts" begin
-    @test compare_dates([NEW_TIMES; MANY_DAYS; MOVES; WRITTEN_TIMES; READ_TIMES; COMPARED_TIMES; SECONDS_SINCE_1970]) == []
+@testset "days, moments and periods" begin
+    @test compare_dates(DATE_FUNCTIONS, [NEW_TIMES; MANY_DAYS; MOVES; COMPARED_TIMES; SECONDS_SINCE_1970]) == []
 end
 
 # The library has methods for each period and for each day, such as `print(io::IO, period::P) where {P<:Period}`. A value of another type goes to the other methods of the same functions, also when only the
@@ -139,7 +99,7 @@ const OTHER_VALUES = "Any[Val(2), Val(:dark), Val(true), Day(1), Date(2026), Dat
 const MIXED_CALLS = [write_loop(call, "one", OTHER_VALUES) for call in ("string(one)", "repr(one)", "string(hash(one) == hash(one))", "string([one == other for other in $OTHER_VALUES])", "string([isequal(one, other) for other in $OTHER_VALUES])")]
 
 @testset "values that are no days and no periods, in the functions that the library has for them" begin
-    @test compare_dates(MIXED_CALLS) == []
+    @test compare_dates(DATE_FUNCTIONS, MIXED_CALLS) == []
 end
 
 # `format` and `value` are common names. A program with functions of its own with these names calls its own ones, and the functions of the library stay beside them.
@@ -160,6 +120,7 @@ const OWN_FUNCTIONS = """
 const OTHER_RESULTS = ["return string(Year(1) < Day(1))" => "throws ArgumentError: a count of months and a count of days have no order: `1 year` and `1 day`",
                        "return string(Week(typemax(Int)) == Day(1))" => "throws OverflowError: the period `9223372036854775807 weeks` is too long for a comparison with `1 day`",
                        (body => "throws ArgumentError: the library has no code `E` for a time; use y, Y, m, u, d, H, M, S or s, or write `\\E` for the letter" for body in ("return format(Date(2026), \"E d\")", "return string(Date(\"Monday\", \"E\"))"))...,
+                       "return format(Date(2026), DateFormat(\"E d\"))" => "throws ArgumentError: the library has no code `E` for a time; use y, Y, m, u, d, H, M, S or s, or write `\\E` for the letter",
                        "return format(Date(2026), \"HH\")" => "throws ArgumentError: a `Date` has no value for the code `H` of a time; use a `DateTime`",
                        # Julia leaves out the type of the array here.
                        "return string([Date(2026)], \" \", [Hour(3)])" => "Date[Date(\"2026-01-01\")] Hour[Hour(3)]",
@@ -174,8 +135,4 @@ const OTHER_RESULTS = ["return string(Year(1) < Day(1))" => "throws ArgumentErro
         moment = Dates.DateTime(run_body(length(OTHER_RESULTS) + place))
         @test earliest - Dates.Second(1) <= moment <= get_now() + Dates.Second(1)
     end
-end
-
-@testset "random days, moments and texts" begin
-    @test compare_random_dates(MersenneTwister(20261224), 2000).different == 0
 end

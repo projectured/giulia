@@ -484,8 +484,11 @@ end
     @test [call => result.text for (call, result) in zip(calls, results) if result.outcome != Giulia.stopped || !contains(result.text, "gives `missing` in Julia")] == []
 end
 
+"The text with which a run ends at an operation that Julia has and the language does not have."
+describe_end(name, types...) = "Giulia has no `$name` of $(join(("`$type`" for type in types), " and ")) yet, and Julia has one"
+
 @testset "the run ends where Julia gives `missing`" begin
-    describe(name, types...) = "Giulia has no `$name` of $(join(("`$type`" for type in types), " and ")) yet, and Julia has one"
+    describe = describe_end
     ends = Pair{String,String}[]
     for name in COMPARISONS, (type, value) in ("Missing" => "missing", "Int64" => "1", "Float64" => "2.5", "String" => "\"a\"", "Label" => "Label(1)", "Nothing" => "nothing")
         push!(ends, "hide(missing) $name hide($value)" => describe(find_first_missing(name, "Missing", type)...), "hide($value) $name hide(missing)" => describe(find_first_missing(name, type, "Missing")...))
@@ -501,4 +504,46 @@ end
     results = run_calls(compile_program(text), runs)
     @test [pair => result.text for (pair, result) in zip(ends, results) if result.text != last(pair)] == []
     @test all(result -> result.outcome == Giulia.stopped, results)
+end
+
+"The two sides of a comparison of a value of the type `Union{member,other}` in the three orders, each one with its type in the text and with its value: with a value of the type `other`, and with the same value."
+function list_union_sides(member, value, other, other_value)
+    union = "Union{$member,$other}"
+    return [(union => value, other => other_value), (other => other_value, union => value), (union => value, union => value)]
+end
+
+"Whether the language has the comparison `name` for a value of a union with this member. The order of a value of a union needs a number in the union."
+can_compare(name, member) = name in ("==", "!=", "isequal") || member in ("Int", "Float64")
+
+"The methods `compare_1` and so on, one for each comparison `name` of two sides."
+function write_comparisons(comparisons)
+    bodies = [name == "isequal" ? "isequal(a, b)" : "a $name b" for (name, _) in comparisons]
+    return join("function compare_$index(a::$(first(left)), b::$(first(right)))\n    return $body\nend\n" for (index, ((_, (left, right)), body)) in enumerate(zip(comparisons, bodies)))
+end
+
+# The compiler makes no tree for a comparison when its types have no type of the program, and the run process must then compare each value itself.
+@testset "the run ends where Julia gives `missing` for a value of a union" begin
+    others = ["Int" => "1", "Float64" => "2.5", "String" => "\"a\"", "Nothing" => "nothing"]
+    comparisons = [(name, sides) for name in COMPARISONS for (other, value) in others if can_compare(name, other) for sides in list_union_sides("Missing", "missing", other, value)]
+    name_type(value) = Dict("missing" => "Missing", "1" => "Int64", "2.5" => "Float64", "\"a\"" => "String", "nothing" => "Nothing")[value]
+    ends = [describe_end(name == "!=" ? "==" : name, name_type(last(left)), name_type(last(right))) for (name, (left, right)) in comparisons]
+    calls = ["string(catch_call(() -> compare_$index($(last(left)), $(last(right)))))" for (index, (_, (left, right))) in enumerate(comparisons)]
+    # The same comparisons of the items of a list.
+    rules = ["string([item $name 1 for item in Union{Missing,Int}[1, missing]])" for name in COMPARISONS]
+    append!(calls, rules)
+    append!(ends, [describe_end(name == "!=" ? "==" : name, "Missing", "Int64") for name in COMPARISONS])
+    text, runs = make_call_program(MISSING * write_comparisons(comparisons), calls)
+    results = run_calls(compile_program(text), runs)
+    @test [(call, result.outcome, result.text) for (call, result, text) in zip(calls, results, ends) if result.outcome != Giulia.stopped || result.text != text] == []
+end
+
+@testset "a value of a union with a struct of the language is compared as in Julia" begin
+    definitions = "const FAULT = ErrorException(\"a\")\n"
+    values = [("Nothing", "nothing", "Int", "1"), ("ErrorException", "FAULT", "Int", "1"), ("ErrorException", "FAULT", "Float64", "2.5"), ("ErrorException", "FAULT", "Nothing", "nothing")]
+    comparisons = [(name, sides) for name in [COMPARISONS; "isequal"] for value in values if can_compare(name, value[3]) for sides in list_union_sides(value...)]
+    append!(comparisons, [("isequal", sides) for sides in list_union_sides("Missing", "missing", "Int", "1")])
+    # Julia has no order of a weak reference. Its `==` compares the value behind the reference, and the run ends there.
+    append!(comparisons, [(name, sides) for name in ("<", "<=", ">", ">=") for sides in list_union_sides("WeakRef", "WeakRef(FAULT)", "Int", "1")])
+    calls = ["string(catch_call(() -> compare_$index($(last(left)), $(last(right)))))" for (index, (_, (left, right))) in enumerate(comparisons)]
+    @test find_call_differences(MISSING * definitions * write_comparisons(comparisons), calls) == []
 end

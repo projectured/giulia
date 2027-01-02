@@ -401,7 +401,7 @@ function is_open_pair_type(program::Program, type::Int)
         return false
     end
     family = get_type_name(program.names, type)
-    return ask_shown_name(program, family) == "Pair" && ask_tree(program, family).kind == NODE_STRUCT
+    return ask_shown_name(program, family) == "Pair" && ask_type_kind(program, family) == NODE_STRUCT
 end
 
 # The types of the first `count` parts of a value of a type, or a 0 for each part after an error. A tuple and a pair need so many parts. The run throws for an array and for a
@@ -494,7 +494,7 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     put_elements_call!(checker, loop, type, length(places))
     for index in 1:length(places)
         if !is_unused_name(checker.program.names, places[index].name)
-            places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)
+            places[index].target = add_loop_variable!(checker, loop, places[index].name, types[index], index)
         end
     end
 end
@@ -679,15 +679,18 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
         if has_values && has_number(written, place)
             continue
         elseif types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+            texts = String[]
             for possible in find_possible_methods(program, call)
                 method = get_positional_slot(names, possible)
                 method_type = get_method_types(program, method)[place]
                 needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_type)
                 if needs_test || needs_tuple_type(program, method, place)
-                    add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
-                        NOT_IN_RUN_YET]))
-                    return false
+                    push!(texts, get_text(names, get_shown_method(names, method)))
                 end
+            end
+            if length(texts) > 0
+                add_check_error!(checker, node, combine_texts(["the selection of ", make_shown_list(texts, " and "), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET]))
+                return false
             end
         end
     end

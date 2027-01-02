@@ -173,6 +173,9 @@ function make_error_method(random, name)
            "function test_$name()\n    item = make_item(3)\n    return $name([item, make_item(1)], [\"one\", \"two\"], item, 1$rest) > 0\nend\n"
 end
 
+"The head of the one method of the library that the reader takes only with its own body, so it can not get a statement."
+const FIXED_METHOD = "function Base.getindex(kind::Type, values...)\n"
+
 "Put a statement before a random line of a function where the text stays right."
 function add_statement(random, text, statement)
     lines = split(chomp(text), '\n')
@@ -225,7 +228,7 @@ function compare_errors_of(random, text; function_count)
     counts[:programs] += 1
     texts = Dict(slot => get_answer(program, Compiler.ASK_SOURCE, slot) for slot in list_all_methods(program))
     set_text(slot, text) = Compiler.set_definition!(program, Compiler.get_number!(program.names, slot), text)
-    slots = sort!([slot for (slot, text) in texts if contains(text, '\n') && !startswith(slot, "test_")])
+    slots = sort!([slot for (slot, text) in texts if contains(text, '\n') && !startswith(slot, "test_") && !contains(text, FIXED_METHOD)])
     for slot in shuffle(random, slots)[1:min(end, function_count)]
         # The answers after each error leave their memory in the region of the program.
         Giulia.CompilerMemory.get_used_size(Giulia.CompilerMemory.get_region(program)) > 2^30 && (program = move_program!(program))
@@ -261,7 +264,7 @@ function compare_errors_of(random, text; function_count)
             # A general code has each error of its method as a warning.
             new_warnings = filter(warning -> !contains(warning, "missing_definition") && !contains(warning, OWN_MESSAGE), setdiff(warnings, known))
             is_same = length(errors) == length(expected) && all(contains.(errors, expected)) && isempty(new_warnings)
-            counts[:blocked] += is_same && isempty(errors) && Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, name)).obstacle != 0
+            counts[:blocked] += is_same && isempty(errors) && !isempty(Compiler.read_function_answer(program, get_answer(program, Compiler.ASK_FUNCTION, name)).obstacles)
             is_same && continue
             counts[:different] += 1
             println("an error in $slot$(length(changed) == 2 ? ", and an own error in $other" : ""): $name has the errors $errors and the new warnings $new_warnings\n",

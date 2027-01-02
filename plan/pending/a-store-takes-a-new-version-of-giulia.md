@@ -110,6 +110,9 @@ One more thing is wrong in the code and not in a table: `collect` has room for t
 | a definition whose text its reader can not read | an error of this definition, as a part below 100 |
 | computed tables with another number | It throws them away and computes them again. |
 
+Today, one definition that the server can not read stops each command that needs the program, and also `giulia branches`. The message names the definition and the reason (`read_source` in
+[Question.gl](../../compiler/Question.gl)). It happened on 2027-01-02 in a store that took another server: a server of 2026-12-31 accepted `function Base.getindex(kind::Type)`, and the next one refuses it (fault 756).
+
 **Each plan that adds a table or a part says in one sentence what an older server does when it skips it.** When this does harm, the plan needs another way.
 
 **When the newer server comes back,** it finds versions that the older one wrote. They have no row in the new tables. This must mean "not known yet", and the server then

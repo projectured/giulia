@@ -387,6 +387,32 @@ function sizeof₈₈₆₁(::Type{N})::Int where {N<:Union{Bool,Char,Float32,Fl
     return 8
 end
 
+# The bytes of an address, or of a struct or a tuple with only numbers, addresses and such values in it. It has the layout of C.
+function sizeof₈₈₆₁(::Type{T})::Int where {T}
+    if isbitstype(T) && nameof(T) === :Ptr
+        return 8
+    elseif !isbitstype(T) || !isstructtype(T)
+        throw(ArgumentError("`sizeof` of a value of this type is not in the library yet"))
+    end
+    return measure_layout(T)[1]
+end
+
+# The bytes of a value of a type, and the number whose multiple its place in the memory is, as in C.
+function measure_layout₅₉₀₁₂(type::Type)::Tuple{Int,Int}
+    if !isstructtype(type)
+        size = sizeof(type)
+        return (size, size)
+    end
+    size = 0
+    largest = 1
+    for place in 1:fieldcount(type)
+        part, multiple = measure_layout(fieldtype(type, place))
+        size = (size + multiple - 1) ÷ multiple * multiple + part
+        largest = max(largest, multiple)
+    end
+    return ((size + largest - 1) ÷ largest * largest, largest)
+end
+
 # The bytes of a value of a number type or of `Char`.
 function sizeof₈₈₆₁(value::N)::Int where {N<:Union{Char,Float32,Float64,Integer}}
     if value isa Union{Bool,Int8,UInt8}

@@ -1,4 +1,4 @@
-# A program that writes its own next version into its own file with `build_program`. `ProgramBuildTest.jl` runs it with one of the words of `run_step`.
+# A program that writes its own next version into its own file with `build_program`. `ProgramBuildTest.jl` and `ProgramBranchTest.jl` run it with one of the words of `run_step`.
 
 function get_number()
     return 0

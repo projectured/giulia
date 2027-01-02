@@ -51,12 +51,26 @@ const MISSING_LIBRARY_PROGRAM = """
         end
         return Any[missing, number]
     end
+    # The item at a place without the items that are `missing`, or why there is none.
+    function show_item(items, place)::String
+        try
+            return string(skipmissing(items)[place])
+        catch exception
+            if exception isa MissingException
+                return string(exception.msg)
+            end
+            return string(typeof(exception))
+        end
+    end
     # What each function gives for a list. The list can have an open type.
     function describe(items)
         texts = [string(items), string(skipmissing(items)), string(isempty(skipmissing(items))), string(collect(skipmissing(items))), string(typeof(collect(skipmissing(items)))),
                  string(eltype(skipmissing(items))), string(eltype(typeof(skipmissing(items)))), string(nonmissingtype(eltype(items)))]
         for item in skipmissing(items)
             push!(texts, string(item, ismissing(item)))
+        end
+        for place in 0:min(length(items) + 1, 6)
+            push!(texts, show_item(items, place))
         end
         for item in items
             push!(texts, string(ismissing(item), coalesce(item), coalesce(item, 1), coalesce(item, nothing, 1), coalesce(missing, item, missing, 'a'), coalesce(item, item)))
@@ -107,7 +121,7 @@ const MISSING_LIBRARY_PROGRAM = """
     function run_types(text::String)
         types = Type[Missing, Int, Nothing, Any, Point, Union{Missing,Int}, Union{Missing,Nothing}, Union{Missing,Nothing,Int}, Union{Missing,Point}, Union{Nothing,Int}, Vector{Union{Missing,Int}}, Union{}]
         texts = [string(nonmissingtype(Union{Missing,Int})), string(nonmissingtype(Int)), string(nonmissingtype(Missing) === Union{}), string(ismissing(missing), ismissing(nothing), ismissing(hide(missing))),
-                 string(coalesce()), string(coalesce(missing)), string(coalesce(missing, missing, missing, missing)), string(coalesce(nothing, 1))]
+                 sprint(showerror, MissingException("no value")), string(coalesce()), string(coalesce(missing)), string(coalesce(missing, missing, missing, missing)), string(coalesce(nothing, 1))]
         for type in types
             push!(texts, string(nonmissingtype(type)))
         end

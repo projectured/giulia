@@ -34,11 +34,12 @@ int64_t find_process_type(const int64_t *words, int64_t count) {
     return *find_known_place(table, &key);
 }
 
-// Writes the key of a type that the run made, and gives the count of its words. The count is 0 when the list has no room for them, and for a type whose braces hold a value.
+// Writes the key of a type that the run made, and gives the count of its words. The count is 0 when the list has no room for them, for a type whose braces hold a value, and for one that only an exception shows.
 int64_t read_process_type(int64_t type, int64_t *words, int64_t room) {
     static TypeKey key;
     if (!is_made_type(type)) return 0;
     const MadeType *made = get_made_type(type);
+    if (made->text) return 0;
     for (int64_t index = 0; index < made->parts.count; index++)
         if (is_part_value(made->parts.items[index].type)) return 0;
     write_made_key(made, &key);

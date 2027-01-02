@@ -964,7 +964,8 @@ static inline bool is_implicit_type(char **table, int64_t type, RecordName *reco
 //   FAULT_ARGUMENT                                     which argument Julia refuses: a number of `enum BadArgument`
 //   FAULT_FIELD                                        the number of the type without the field, and the address of the symbol of the field
 //   FAULT_UNDEFINED                                    the number of a struct and the slot of the name of its field, or a number of `enum UndefinedRead`
-//   FAULT_VARIABLE                                     the address of the name of a variable without a value: a constant text of the code, or a symbol
+//   FAULT_VARIABLE                                     the address of the name of a variable without a value: a constant text of the code, or a symbol. The second number is
+//                                                      1 for a type parameter that the call leaves without a type
 //   FAULT_LANGUAGE_LIMIT                               0, because the machine has the text of the reason
 //   FAULT_MAINTAINS                                    the slot of the method, and the slot of the condition times `CONDITION_PLACE_UNIT`, and the address of
 //                                                      the value, whose print is the text of the fault

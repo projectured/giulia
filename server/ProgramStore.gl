@@ -39,6 +39,19 @@ mutable struct StoredThing
     slot::Int
 end
 
+# The names, the contents and the side parts that the things had in any program of the store. A search for a word reads them in the memory, because SQLite looks for the row of each text.
+mutable struct SearchedTexts
+    last_program::Int                        # the texts of each program up to this one are here
+    bytes::Vector{UInt8}                     # the texts, each one with a 0 behind it
+    ends::Vector{Int}                        # the place of the 0 of each text
+    keys::Vector{Int}                        # the number of each text and its part, as `number * PART_ROOM + part`
+    places::NumberMap                        # the other direction
+end
+
+function make_searched_texts()
+    return SearchedTexts(0, UInt8[], Int[], Int[], make_number_map())
+end
+
 mutable struct ProgramStore
     store::Store
     program::Int
@@ -76,13 +89,14 @@ mutable struct ProgramStore
     turn::Int                                # how many times the memory took what other requests can have written into the store
     replaced_size::Int                       # the bytes of the texts that an input had before another text, since `drop_unused_answers!`
     new_versions::NumberMap                  # the version of each definition that the last edit changed, by its place in `things`, from `number_definitions!` on
+    searched_texts::SearchedTexts            # empty before the first search for a word
 end
 
 function make_program_store()
     return ProgramStore(make_store(), 0, ProgramLine(Int[], Int[]), 0, ProgramLine(Int[], Int[]), true, Int[], make_number_map(), Int[], Int[], make_number_map(),
                         0, String[], make_number_map(), StoredQuestion[], make_number_map(), Vector{Int}[], make_number_map(), StoredThing[], Int[], Int[], 0, 0, Int[], -1, make_kept_obstacles(), make_needed_slots(), make_needed_slots(),
                         make_answer_slots(), make_answer_slots(), UInt8[], make_value_slots(), 0, 0,
-                        make_number_map())
+                        make_number_map(), make_searched_texts())
 end
 
 # ------------------------------------------------------------------------------------------------------------------------------- lines

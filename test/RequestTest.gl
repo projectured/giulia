@@ -175,7 +175,7 @@ end
 function test_request_gives_a_variable_another_type_with_a_first_assignment()
     return find_wrong_request([
         RequestCase("total = \"a\"", "arguments: -; value: String; results: total::String"),
-        RequestCase("if total > 0\n    total = \"a\"\nend", "2: total is Int, the value gives String; give the new value another name")]) == ""
+        RequestCase("if total > 0\n    total = \"a\"\nend", "arguments: total; value: none; results: total::Any")]) == ""
 end
 
 # A jump can go over an assignment, so the request gets the variable too.
@@ -208,7 +208,7 @@ end
 function test_request_takes_a_value_apart_from_the_left_to_the_right()
     return find_wrong_request([
         RequestCase("table.rows[total], total = 2, 3", "arguments: table, total; value: Tuple{Int,Int}; results: total::Int"),
-        RequestCase("table.rows[total], total = 2, \"a\"", "1: total is Int, the value gives String; give the new value another name"),
+        RequestCase("table.rows[total], total = 2, \"a\"", "arguments: table, total; value: Tuple{Int,String}; results: total::Any"),
         RequestCase("total, table.rows[total] = 2, 7", "arguments: table; value: Tuple{Int,Int}; results: total::Int")]) == ""
 end
 
@@ -239,7 +239,9 @@ function test_request_gives_the_value_of_the_path()
         RequestCase("(x = total)", "arguments: total; value: Int; results: x::Int"),
         RequestCase("total > 2 ? (x = 1) : (x = 2)", "arguments: total; value: Int; results: x::Int"),
         RequestCase("total > 2 ? error(\"no\") : 2", "arguments: total; value: Int; results: -"),
-        RequestCase("total > 2 ? 1 : \"a\"", "1: one path gives Int, the other one gives String; give a variable with a written type its value in each path")]) == ""
+        RequestCase("total > 2 ? 1 : 2.5", "arguments: total; value: Real; results: -"),
+        RequestCase("total > 2 && 1", "arguments: total; value: Integer; results: -"),
+        RequestCase("total > 2 ? 1 : \"a\"", "arguments: total; value: Any; results: -")]) == ""
 end
 
 # A `let` at the end of a request gives its value. Its variables are no variables of the instance, also when they have the name of one.

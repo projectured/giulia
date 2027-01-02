@@ -68,18 +68,19 @@ function change_obstacles(random, send, branch)
     way = rand(random)
     if way < 0.25
         make = way < 0.17 ? make_list_function : make_read_function
-        return send("set", branch; input = make(random, rand(random, 'a':'d')))
+        return send("set", branch, "--all"; input = make(random, rand(random, 'a':'d')))
     end
-    way < 0.7 && return send("set", branch; input = make_obstacle_method(random, rand(random, OBSTACLE_NAMES)))
+    way < 0.7 && return send("set", branch, "--all"; input = make_obstacle_method(random, rand(random, OBSTACLE_NAMES)))
     if way < 0.85
         methods = unique(found.match for found in eachmatch(r"step_\w+\([^\"()]*\)", last(send("list", branch, "step_", "--all"))))
-        return isempty(methods) ? (1, "") : send("delete", branch, String(rand(random, sort!(methods))))
+        return isempty(methods) ? (1, "") : send("delete", branch, String(rand(random, sort!(methods))), "--all")
     end
-    return send("rename", branch, rand(random, OBSTACLE_NAMES), "step_$(rand(random, 'a':'z'))_$(rand(random, 1:9))")
+    return send("rename", branch, rand(random, OBSTACLE_NAMES), "step_$(rand(random, 'a':'z'))_$(rand(random, 1:9))", "--all")
 end
 
 "The errors and the number of the blocked functions, which the answer to an edit has, and what the tests give, with the function that stops each blocked one."
 function read_obstacles(send, branch, answer)
+    contains(answer, "\"left_out\"") && error("the answer to an edit of $branch is not complete: $answer")
     errors = match(r"\"errors\": (\[.*?\]), \"blocked_count\": (\d+)"s, answer)
     tests = last(send("test", branch, "--all"))
     problems = sort!([(String(found[1]), String(found[2])) for found in eachmatch(r"\"test\": \"(\w+)\(\)\", \"outcome\": \"([^\"]*)\"", tests)])
@@ -118,7 +119,7 @@ function compare_obstacles(random, step_count)
                         if rand(random) < 0.5
                             changed[1] = ("main", change_obstacles(random, send, "main"))
                             read_obstacles(send, "main", "")
-                            push!(changed, ("main", send("merge", side, "main")))
+                            push!(changed, ("main", send("merge", side, "main", "--all")))
                             counts[:merges] += 1
                         end
                     end
@@ -134,7 +135,7 @@ function compare_obstacles(random, step_count)
                         end
                         new_branch = "new_$(step)_$branch"
                         send("branch", new_branch, "empty")
-                        code_of_new, answer_of_new = send("set", new_branch, "--whole"; input = text)
+                        code_of_new, answer_of_new = send("set", new_branch, "--whole", "--all"; input = text)
                         fresh = read_obstacles(send, new_branch, code_of_new == 0 ? answer_of_new : "")
                         if now.blocked_count == -1
                             fresh = (; fresh..., errors = now.errors, blocked_count = -1)

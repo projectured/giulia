@@ -75,7 +75,7 @@ end
         get_line(list) = "precompile($name, ($(join(list, ", "))$(length(list) == 1 ? "," : "")))"
         get_check(list) = checks["precompile($(join([name; replace.(list, r"^typeof\((.*)\)$" => s"Typeof {\1}")], ", ")))"]
         checks = Giulia.check_program(Giulia.make_program(PRECOMPILE_PROGRAM * join(map(get_line, lists), '\n')))
-        is_right(list) = (check = get_check(list); isempty(check.errors) && check.blocked_by === nothing)
+        is_right(list) = (check = get_check(list); isempty(check.errors) && isempty(check.blocked_by))
         # Julia cuts a list with the types of the method, so it can take an open type. The error of Giulia then names the type to write.
         names_type(list) = any(error -> endswith(error.message, "the only type that fits the method here"), get_check(list).errors)
         @test filter(list -> name != "getindex" && any(in(["Function"; open_types]), list) && names_type(list) != is_compiled_in_julia(program_module, get_line(list)), lists) == []

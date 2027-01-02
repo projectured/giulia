@@ -113,6 +113,7 @@ test/RequestTest.gl
 test/Checking.gl
 test/CheckerTest.gl
 test/CheckedProgramTest.gl
+test/JoinedTypeTest.gl
 test/QuestionTest.gl
 test/MadeValueTest.gl
 test/KeptObjectTest.gl

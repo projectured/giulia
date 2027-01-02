@@ -107,6 +107,28 @@ const PART_PROGRAM = """
         end
         return join_texts(parts, "; ")
     end
+    # A text that is no `String` becomes one before a call of C, and a method of the program can do this. In Julia, C gets the address of a part in the whole text, so each call with a part has its count of bytes.
+    const PART_C = "libc.so.6"
+    struct MarkedText <: AbstractString
+        text::String
+    end
+    function Base.String(marked::MarkedText)
+        return string(marked.text, "!")
+    end
+    function count_part_bytes(text::AbstractString)
+        return Int(ccall((:strlen, PART_C), Csize_t, (Ptr{UInt8},), text))
+    end
+    function compare_parts(first::SubString{String}, second, count::Int)::Int
+        return sign(Int(ccall((:strncmp, PART_C), Cint, (Ptr{Int8}, Ptr{UInt8}, Csize_t), first, second::AbstractString, Csize_t(count))))
+    end
+    function run_c_texts(text::String)
+        counts = [count_part_bytes(text), count_part_bytes(MarkedText(text))]
+        for part in split(text, ' ')
+            size = ncodeunits(part)
+            append!(counts, [compare_parts(part, open_value(part), size), compare_parts(part, open_value(text), size), compare_parts(part, MarkedText("a"), min(size, 1))])
+        end
+        return string(counts, " ", try_call(() -> count_part_bytes(open_value(5))))
+    end
     """
 
 const PART_TEXTS = let random = MersenneTwister(1)
@@ -114,7 +136,7 @@ const PART_TEXTS = let random = MersenneTwister(1)
 end
 
 @testset "a part of a text gives the results of stock Julia" begin
-    calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons", "run_products"] for text in PART_TEXTS]
+    calls = [name => text for name in ["run_split", "run_limits", "run_open_split", "run_lines", "run_comparisons", "run_products", "run_c_texts"] for text in PART_TEXTS]
     append!(calls, ["run_parts" => text for text in ("", "ab", "aé😀b", "a\xffb")])
     append!(calls, ["run_numbers" => text for text in ("", "1 22 -3 0x1f", "true 1.5 \t7\n x é", "9223372036854775808 300 1e3")])
     for is_direct in (false, true)

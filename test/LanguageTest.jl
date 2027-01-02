@@ -292,7 +292,7 @@ end
 
 # A value of the type `Ball` fits all three methods. `measure(Any)` loses to both unions, and the two unions have no winner, so the text names them,
 # whatever the order of the methods in the block.
-@testset "a selection that stops names two methods without a winner, and no method that one of them beats" begin
+@testset "a selection that stops names each method that no other one beats, and no method that one of them beats" begin
     program = """
         struct Box
             size::Int
@@ -327,17 +327,17 @@ end
                          "and none of them accepts fewer types"
 end
 
-# The text of a stop has a limit, so the names of two methods with long types do not fit into it. The start of the text says what happened.
-@testset "a stop with long names says that the language does not know the winner" begin
-    ball, box, cube = (name * "y"^130 for name in ("Ball", "Box", "Cube"))
+# The text of a stop has a limit of about 3,800 bytes for the names. It gives the count of the methods whose names do not fit into it.
+@testset "a stop with long names gives the count of the methods that it does not name" begin
+    ball, box, cube = (name * "y"^1200 for name in ("Ball", "Box", "Cube"))
     program = join("struct $type\n    size::Int\nend\n" for type in (ball, box, cube)) *
               join("function measure(shape::Union{$ball,$type})\n    return 1\nend\n" for type in (box, cube)) *
               "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide($ball(1))))\nend\n"
     result = only(run_calls(compile_program(program), ["run_measure" => ""]))
-    @test is_no_winner(result) && contains(result.text, box) && !contains(result.text, cube)
+    @test is_no_winner(result) && contains(result.text, box) && !contains(result.text, cube) && contains(result.text, ") and 1 other with the types of its values, ")
 end
 
-# Four methods fit the value, and none of them wins. The text names the two whose names come first, whatever the order of the definitions.
+# Four methods fit the value, and none of them wins. The text names all of them in the order of the alphabet, whatever the order of the definitions.
 @testset "the text of a stop does not depend on the order of the methods" begin
     types = ["Box", "Cube", "Disk", "Edge"]
     structs = join("struct $type\n    size::Int\nend\n" for type in ["Ball"; types])
@@ -346,7 +346,8 @@ end
         program = structs * join(ordered) * "function hide(value)::Any\n    return value\nend\nfunction run_measure(text::String)\n    return string(measure(hide(Ball(1))))\nend\n"
         only(run_calls(compile_program(program), ["run_measure" => ""])).text
     end
-    @test texts[1] == NO_WINNER_FACT * "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) with the types of its values, and none of them accepts fewer types"
+    @test texts[1] == NO_WINNER_FACT * "the call measure(Any) fits measure(Union{Ball,Box}) and measure(Union{Ball,Cube}) and measure(Union{Ball,Disk}) and measure(Union{Ball,Edge}) " *
+                      "with the types of its values, and none of them accepts fewer types"
     @test allequal(texts)
 end
 

@@ -349,6 +349,20 @@ has_open_chance(generator, share = generator.open_share) = share > 0 && rand(gen
 open_value(generator, value) = has_open_chance(generator) ? "as_Any0($value)" : value
 
 """
+A value for a place that needs the type `type`. Some values have a type that only the run knows, and a few of these do not fit. `make(type)` gives the text of a value of a type.
+"""
+function open_placed_value(generator, type, make)
+    type != "Any" && has_open_chance(generator, generator.open_share / 6) && return "as_Any0($(make(rand(generator.open_random, generator.types))))"
+    return open_value(generator, make(type))
+end
+
+"The count of a new array: a number, or some values of an open type, of which a few are no count."
+function open_count(generator, count)
+    has_open_chance(generator, generator.open_share / 4) && return "as_Any0($(rand(generator.open_random, ("true", "0x01", "Int32(2)", "1.0", "'a'", "nothing", "-1"))))"
+    return open_value(generator, count)
+end
+
+"""
 An operation of the language with some values, of which some have an open type. `write` gives the text for the texts of the values. The result has the type `type`, and the
 run tests this. Sometimes the program calls the function as a value. A statement is a call whose result nobody uses.
 """
@@ -653,7 +667,18 @@ function make_open_value(generator, variables, type, depth)
     from_text = is_number && "Nothing" in list_types_below(generator, type) && has_chance(generator, 0.2)
     value = from_text ? "tryparse($other, $(make_number_source(generator, other, part -> make_value(generator, variables, part, depth - 1))))" :
             other in ("Nothing", "Missing") ? lowercase(other) : make_value(generator, variables, other, depth - 1)
+    if depth > 0 && (type == "Any" || !is_union(type) && !is_open_tuple(type) && type != "NamedTuple") && has_open_chance(generator, generator.open_share / 3)
+        value = make_mixed_value(generator, variables, type, value, depth)
+    end
     return has_chance(generator, 0.3) ? "as_$(make_tag(type))($value)" : value
+end
+
+"The value of an open type from two paths, which can have two exact types: `(a ? b : c)`, and `(a && b)` or `(a || b)` in a place of each value. The type of the whole value is then that of `typejoin`."
+function make_mixed_value(generator, variables, type, value, depth)
+    condition = make_value(generator, variables, "Bool", depth - 1)
+    type == "Any" && rand(generator.open_random) < 0.3 && return "($condition $(rand(generator.open_random, ("&&", "||"))) $value)"
+    other = choose(generator, list_types_below(generator, type))
+    return "($condition ? $value : $(other in ("Nothing", "Missing") ? lowercase(other) : make_value(generator, variables, other, depth - 1)))"
 end
 
 "The smallest value of an open type. The generator makes the first struct below an abstract type before the type has a value, so its fields do not hold the type."
@@ -818,7 +843,18 @@ has_same_types(generator, callee) =
     any(other -> other.name == callee.name && !isempty(intersect(list_method_types(other), list_method_types(callee))), generator.functions)
 
 """
-A function, whose last arguments can have a default value, and which can have keywords. A function with the types of another one gets another name.
+Whether the compiler can refuse a call that leaves out an argument when `callee` gets its name from an earlier function. A default value of an open type selects among all methods of the name in the
+run. So each of them must give a value, and the body of a later method can make a circle of calls without a known result type.
+"""
+function can_refuse_default(generator, callee)
+    generator.open_share > 0 || return false
+    methods = filter(other -> other.name == callee.name, generator.functions)
+    return any(other -> other.default_count > 0, methods) || callee.default_count > 0 && callee.result_type != "" && any(other -> other.result_type == "", methods)
+end
+
+"""
+A function, whose last arguments can have a default value, and which can have keywords. A function with the types of another one gets another name, and so does one that
+the compiler can refuse with this name.
 """
 function make_function(generator, name, index)
     argument_types = [choose(generator, generator.types) for _ in 1:choose(generator, 0:3)]
@@ -827,7 +863,7 @@ function make_function(generator, name, index)
     result_type = has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
     callee = LanguageFunction(name, argument_types, default_count, keywords, result_type)
     # A call selects among the methods of a name when the program runs only in a family, so a function with an open argument has a name of its own.
-    has_same_types(generator, callee) || !all(is_exact, argument_types) || return make_function_text(generator, callee)
+    has_same_types(generator, callee) || can_refuse_default(generator, callee) || !all(is_exact, argument_types) || return make_function_text(generator, callee)
     return make_function_text(generator, LanguageFunction("g$index", argument_types, default_count, keywords, result_type))
 end
 
@@ -902,21 +938,33 @@ The text of the arguments and the keywords of a function, with a new default val
 keyword to the variables, because a later default value and the body can use them.
 """
 function make_arguments_text(generator, callee, variables)
-    arguments, keyword_texts, defaults = String[], String[], String[]
+    arguments, keyword_texts, defaults, open_defaults = String[], String[], String[], String[]
     # The compiler knows an earlier argument or keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
-    make_default(type) = " = $(make_value(generator, filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables), type, 2))"
+    # It also refuses a default value of an open type before a default value that names its argument and reads a field, so such a later value gets another text without these arguments.
+    function make_default_value(type)
+        known = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        value = make_value(generator, known, type, 2)
+        names_open = any(name -> occursin(Regex("\\b$name\\b"), value), open_defaults)
+        names_open && occursin(r"\.x\d|\bget(field|property)\(", value) || return value
+        return make_value(generator, filter(((name, _),) -> !(name in open_defaults), known), type, 2)
+    end
+    is_open_default(text) = occursin(r"\bas_\w+\(| \? |&&|\|\|", text)
+    make_default(type) = " = $(open_placed_value(generator, type, make_default_value))"
     for (place, type) in enumerate(callee.argument_types)
         has_default = place > length(callee.argument_types) - callee.default_count
-        default = has_default ? make_default(type) : ""
+        # The call without the argument selects its method with an open value in the run, so it can reach each method of the name.
+        default = !has_default ? "" : is_open_name(generator, callee.name) ? make_default(type) : " = $(make_default_value(type))"
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
         has_default && push!(defaults, "a$place")
+        is_open_default(default) && push!(open_defaults, "a$place")
     end
     for keyword in callee.keywords
         default = keyword.has_default ? make_default(keyword.type) : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
         keyword.has_default && push!(defaults, keyword.name)
+        is_open_default(default) && push!(open_defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
@@ -976,7 +1024,7 @@ function make_run(generator, name, takes_faults = false)
     given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
     values = ["b$place" for place in 1:count]
     call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
-    push!(lines, callee.result_type == "" ? call : "result = $call")
+    push!(lines, callee.result_type == "" ? call : "result = $(write_default_call(generator, callee, count, call))")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
     body = "    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\n"
     return "function $name(text::String)\n$(takes_faults ? "    try\n$body$FAULT_DESCRIPTION" : body)end\n"
@@ -1231,8 +1279,9 @@ function join_loop!(generator, loop_variables, name, source, make_other)
     end
     other = form == 3 ? make_other() : nothing
     other === nothing && return "for $name in $source"
-    loop_variables[second] = last(other)
-    return "for ($name, $second) in zip($source, $(first(other)))"
+    is_open_list = has_open_chance(generator)
+    loop_variables[second] = is_open_list ? "Any" : last(other)
+    return "for ($name, $second) in zip($source, $(is_open_list ? "as_Any0($(first(other)))" : first(other)))"
 end
 
 """
@@ -1373,6 +1422,15 @@ function write_general_call(generator, callee, values, given; is_statement = fal
 end
 
 """
+The text of a call with the first `count` arguments as a value. A default value of an open type selects the method in the run, so the compiler knows no type of a result with a type parameter, and the
+type stands behind such a call.
+"""
+function write_default_call(generator, callee, count, call)
+    has_open_result = count < length(callee.argument_types) && any(other -> other.name == callee.name && has_parameter(other.result_type), generator.functions)
+    return has_open_result ? "($call::$(callee.result_type))" : call
+end
+
+"""
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
@@ -1394,9 +1452,9 @@ function make_call(generator, variables, callee, depth; is_statement = false)
         # A statement can be a call and no value, so it has no test of the type of its result.
         return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)
     end
-    isempty(given) && return write_call(callee.name, values)
-    separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
-    return "$(callee.name)($(join(values, ", "))$separator$given)"
+    separator = isempty(given) ? "" : has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
+    call = isempty(given) ? write_call(callee.name, values) : "$(callee.name)($(join(values, ", "))$separator$given)"
+    return is_statement ? call : write_default_call(generator, callee, count, call)
 end
 
 function make_literal(generator, type)
@@ -1643,7 +1701,7 @@ function make_value(generator, variables, type, depth)
             push!(choices, () -> "$element[$(choose(generator, (0, 1))), $(choose(generator, ("true", "1.0", "UInt8(1)", part("Bool"), part(choose(generator, NUMBER_TYPES)))))]")
         # An element without a value ends the run at its first read. Another element has any bits in Julia.
         (element in ("String", "Any") || is_array(element) || is_abstract(element) || is_open_tuple(element) || startswith(element, "Union{Nothing,")) &&
-            push!(choices, () -> "Vector{$element}(undef, $(choose(generator, (0, 0, 0, 1, 2))))")
+            push!(choices, () -> "Vector{$element}(undef, $(open_count(generator, choose(generator, (0, 0, 0, 1, 2)))))")
         # The language takes the type of an array literal from its values, so an array of an open type needs the type before its values.
         is_exact(element) && !has_parameter(element) && append!(choices, fill(() -> "[$(join((part(element) for _ in 1:choose(generator, 1:3)), ", "))]", 3))
         push!(choices, () -> "$element[]", () -> apply("copy", part(type)), () -> "$element[$(join((placed(element) for _ in 1:choose(generator, 1:3)), ", "))]")

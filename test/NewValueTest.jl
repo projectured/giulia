@@ -2,9 +2,9 @@
 # code shows, compares and hashes the value as stock Julia does, and no value ends the program.
 #
 # The test is in Julia, because a test in Giulia can not build a program with new code: its server has no branch `giulia-compiler`, and the merge and the build need about 25 seconds, where such a
-# test can use 1 second.
+# test can use 1 second. The program goes into a copy of the store that `RunCodeBuildTest` uses, because the merge of the compiler and the build need more than the limit together.
 
-load_helpers("NewServerUse", "LanguageText")
+load_helpers("PreparedMerge", "LanguageText")
 
 "Definitions that mean the same in both languages. No function of the program makes a `Level`."
 const NEW_VALUE_THINGS = """
@@ -29,12 +29,12 @@ const NEW_VALUE_THINGS = """
         return (first == second, isequal(first, second), hash(first) == hash(second), string("<", first, ">"), repr(second))
     end
 
-    function double(number::Int)
+    function double_number(number::Int)
         return 2 * number
     end
 
     function double_value(value::Any)
-        return double(value)
+        return double_number(value)
     end
 
     # The result has a type that only the run makes.
@@ -86,10 +86,10 @@ run_in_julia(text) = repr(Core.eval(NewValueInJulia, Meta.parse(text)); context 
 @testset "a value that only new code makes goes into finished code" begin
     mktempdir() do folder
         store, path = joinpath(folder, "store"), joinpath(folder, "run")
-        mkdir(store)
+        with_merge_store(() -> copy_store(joinpath(MERGE_FOLDER, "files"), store))
         # Only the server searches less often. The program with the new code has the settings of the tests.
         with_new_server(store; search_each = get_search_of_large_server()) do send
-            for arguments in (("merge", "giulia-compiler", "main", "--only", "run_code", "parse_code", "--with-used"), ("set", "main"), ("build", "main", "answer_texts()", path))
+            for arguments in (("set", "main"), ("build", "main", "answer_texts()", path))
                 code, answer = send(arguments...; input = first(arguments) == "set" ? NEW_VALUE_PROGRAM : "", limit = 120)
                 @test code == 0 && !contains(answer, r"\"errors\": \[[^\]]") || (println(answer); false)
             end
@@ -104,7 +104,7 @@ run_in_julia(text) = repr(Core.eval(NewValueInJulia, Meta.parse(text)); context 
             end
             @testset "the text of an exception has the names of the methods" begin
                 show_error(code) = ask("try\n    $code\ncatch exception\n    sprint(showerror, exception)\nend")
-                @test show_error("double_value(Any[1:3][1])") == "\"MethodError: no method matching double(::UnitRange{Int64})\""
+                @test show_error("double_value(Any[1:3][1])") == "\"MethodError: no method matching double_number(::UnitRange{Int64})\""
                 @test startswith(show_error("let calls = Any[x -> x]\n    calls[1]()\nend"), "\"MethodError: no method matching ")
             end
             close(program)

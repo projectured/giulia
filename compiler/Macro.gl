@@ -299,7 +299,7 @@ function parse_code_block!(parser::Parser)::Node
 end
 
 # Whether the next tokens start a definition. A `function` without a name is a value, but `function (limit::AtLeast)(value::Int)` is a method. `f(x) = x` is a local function here,
-# because only the macro knows the place where its code will stand.
+# because only the macro knows the place where its code will stand. With `@noinline` it is a method, as the long form, because the mark is a part of the code.
 function is_definition_start(parser::Parser)
     token = get_token(parser)
     if is_long_method_start(parser)
@@ -318,7 +318,7 @@ function is_definition_start(parser::Parser)
     end
     return is_keyword(token, NAME_STRUCT) || is_keyword(token, NAME_CONST) ||
            token.kind == TOKEN_NAME && token.name == NAME_MUTABLE && is_keyword(parser.tokens[parser.place + 1], NAME_STRUCT) ||
-           is_type_line_start(parser)
+           is_type_line_start(parser) || is_noinline(parser) && is_short_method_start(parser, parser.place + 2)
 end
 
 # `quote … end`. The first token is the `quote`.
@@ -704,7 +704,9 @@ end
 
 # Whether a child of a node is a `begin` block or another construct with an `end` in the place of a value. The other blocks belong to a construct.
 function is_block_value(node::Node, child::Node)
-    if child.kind != NODE_BLOCK
+    if is_preserve_block(node)
+        return has_own_lines(child)
+    elseif child.kind != NODE_BLOCK
         return (child.kind == NODE_IF || child.kind == NODE_TRY || child.kind == NODE_LET) && has_own_lines(child)
     end
     if node.kind == NODE_IF || node.kind == NODE_WHILE || node.kind == NODE_FOR

@@ -109,7 +109,7 @@ or removes one.
 - **Three values are computed and stay for ever:** the hash of a text, the line of a program, and the long number of a group, which comes from its name.
   [StoreFormTest.jl](../../../test/StoreFormTest.jl) has some of them, so their functions can not change.
 
-**The system computed the data of the other 17 tables,** and it can compute them again. So a new version can change their form.
+**The system computed the data of the other 18 tables,** and it can compute them again. So a new version can change their form.
 
 | Table | What a row is |
 | --- | --- |
@@ -130,8 +130,21 @@ or removes one.
 | `code_file` | the number of the code file |
 | `runs` | a test, and one set of slots that ran for it, with its selections |
 | `results` | one such set, the codes, the outcome, whether it [can be old](../runtime/runtime.md#the-run-of-a-test), and the end of a test that an error stopped: the fault, the calls that waited, the tasks and the reason. The first code is the text of the maker, which has no processor, or that of the machine when C got or gave a float ([decision 141](../../design/architecture-decisions.md#141-the-result-of-a-test-holds-on-each-kind-of-processor-but-not-when-c-gets-or-gives-a-float)). The others are the codes in the slots. |
+| `stopped_tests` | for a program with an error: the numbers of the tests that can not run because of it, and the check and the server that found them ([below](#the-tests-that-an-error-stops)) |
 | `kept_builds` | the parts of the last file of a start function on a branch, for one safety level and one server: the program, the functions with their codes, their reasons and the sizes of their texts, the types with their reasons, what decides which texts a function has, the names, and the texts of the conditions. All numbers are one value and all texts are another one, because each process that opens the store reads the text of each table, and a column more costs time in each request. The number of the server is a hash of its program, because the rules for these parts are code of the server. The store keeps the newest 8 rows, and `collect` deletes all ([executable.md](../runtime/executable.md#the-parts-of-the-last-build)). |
 | `libraries` | the path of a C library, the size and the time of its file, and its version, which is the hash of the file. So a request reads the file of a library again only when its size or its time changed. |
+
+### The tests that an error stops
+
+A test that can reach a definition with an error does not run. To find these tests, the server searches the callers of each error, which takes up to a minute in a large program with errors. So the
+store keeps the result in `stopped_tests` ([TestObstacle.gl](../../../server/TestObstacle.gl), [decision 402](../../design/architecture-decisions.md#402-the-store-keeps-the-tests-that-an-error-stops)).
+
+- **Each edit and each merge writes the row of its new program,** in the same transaction. It made the search for its answer already. A program without an error has no row.
+- **`branches` reads the row.** When a program with an error has none, such as after a `load`, it searches one time and writes the row.
+- **A row is right for one check of its program and for one server.** A new version of a C library gives the program a new check, and another server can find other tests. Then `branches` searches again.
+- **The start of a server makes this table in an old store too,** as the tables that are not computed, so an old store gets it and keeps all its answers. The start that makes the computed tables again deletes
+  its rows, because the numbers of the checks then start again. So this table can name a test by its number.
+- **`collect` deletes the row with its program.**
 
 **The computed tables have a number,** which the store keeps in `user_version` of SQLite. It is 31 bits of the hash of their text in `Store.gl` and of
 each constant whose value is in a row or in the code file, such as the kind of a question. When a server starts and finds another number, it does this in one transaction
@@ -147,7 +160,9 @@ Everything else comes with the requests: a program without a check gets one when
 So the first run of the tests after this is slow. A store without the table `kept` is from a version before this rule, and the server refuses it.
 
 **A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
-the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
+the WAL mode of SQLite, and only the keeper brings the log into the database. To open the store has a price for each request, because SQLite reads
+the text of all tables and indexes, so a new table makes each request dearer. A connection gets the limit for the size of the log only before its first write (`prepare_to_write!` in
+[Store.gl](../../../server/Store.gl)), because most requests only read. An edit writes its program, its check and the move of its branch in
 one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
 and keeps its number until the write ends (`StateWrite`). It keeps the rows of `readers` too, up to a million at a time, and writes them in the order of
 the table, because in the order of the check SQLite would write the same pages many times. Each record that a state names has a row for each of its reads, also a record that an earlier build made without them

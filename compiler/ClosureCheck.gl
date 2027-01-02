@@ -131,6 +131,11 @@ end
 function find_closure_type!(checker::FunctionChecker, node::Node, item_type::Int)
     program = checker.program
     names = program.names
+    lost = find_lost_parameter(checker, node)
+    if lost != 0
+        add_check_error!(checker, node, describe_lost_use(names, lost))
+        return 0
+    end
     place = find_closure_place!(checker, node)
     has_error = false
     type = make_closure_type(names, checker.closure_number + place, checker.closure_method)
@@ -246,15 +251,12 @@ function check_closure!(checker::FunctionChecker, node::Node, values::Vector{Nod
     for index in 1:length(values)
         if inner.box_scopes[argument_count + index] == GIVEN_BOX
             variable = values[index].target
-            whole = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
-            if whole != 0
-                checker.variable_types[variable] = whole
-            end
+            checker.variable_types[variable] = join_variable_type(checker, variable, inner.variable_types[argument_count + index])
         end
     end
     find_struct_steps!(inner)
     checker.uses_condition = inner.uses_condition
-    checker.obstacle = inner.obstacle
+    checker.obstacles = inner.obstacles
     checker.obstacle_node = inner.obstacle_node
     add_value_slots!(checker, inner.called_slots)
     add_value_slots!(checker, inner.value_slots)
@@ -286,7 +288,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.blocking_codes = checker.blocking_codes
     inner.field_nodes = checker.field_nodes
     inner.field_names = checker.field_names
-    inner.obstacle = checker.obstacle
+    inner.obstacles = copy(checker.obstacles)
     inner.obstacle_node = checker.obstacle_node
     inner.closure_number = checker.closure_number
     inner.closure_method = checker.closure_method
@@ -295,6 +297,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     inner.uses_condition = checker.uses_condition
     inner.can_have_steps = checker.can_have_steps
     inner.open_labels = checker.open_labels
+    inner.mixed_values = checker.mixed_values
     use_closures!(inner, checker)
     error_count = length(checker.error_nodes)
     arguments = node.children[1].children
@@ -333,7 +336,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     for index in 1:length(arguments)
         typed = get_argument(arguments[index])
         if has_default_value(typed)
-            check_fits!(inner, typed.children[2], inner.variable_types[index], describe_argument(names, arguments[index], index))
+            check_default_fits!(inner, arguments[index], index, inner.variable_types[index])
         end
     end
     for index in 1:length(arguments)
@@ -356,7 +359,7 @@ function check_closure_once!(checker::FunctionChecker, node::Node, values::Vecto
     note_missed_labels!(inner)
     if checker.hides_types
         inner.result_type = hide_missing_type(checker, inner.result_type)
-    elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && inner.obstacle == 0
+    elseif inner.result_type == 0 && node.children[2].kind == NODE_NONE && length(inner.error_nodes) == error_count && length(inner.obstacles) == 0
         inner.result_type = NAME_NOTHING
     end
     return inner
@@ -597,7 +600,7 @@ function add_missing_value_method!(checker::FunctionChecker, node::Node, slot::I
         add_sure_error!(checker, node, combine_texts(["a call needs a function, ", describe_value(checker, node.children[1]), " gives ",
             get_text(names, types[1])]))
     else
-        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for this value are ", join_texts(texts, ", ")]))
+        add_sure_error!(checker, node, combine_texts(["there is no ", get_text(names, slot), "; the methods for this value are ", make_shown_list(texts, ", ")]))
     end
 end
 
@@ -701,7 +704,7 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
     closure = find_called_closure(checker, type)
     slots = list_called_closure_slots(checker, type)
     if length(slots) == 0
-        set_obstacle!(checker, get_closure_method(names, type), node)
+        add_obstacle!(checker, get_closure_method(names, type), node)
         return 0
     end
     count = length(types) - count_keywords(node)
@@ -744,10 +747,10 @@ function find_closure_call_type!(checker::FunctionChecker, node::Node, type::Int
     if closure.is_open && result == 0
         add_check_error!(checker, node, combine_texts([describe_called_closure(checker, node), " calls itself and has no written result type"]))
         return 0
-    elseif closure.type == 0 && checker.obstacle == 0
+    elseif closure.type == 0 && length(checker.obstacles) == 0
         text = ask(program, ASK_RESULT_TYPE, slot)
         if text == ""
-            set_obstacle!(checker, slot, node)
+            add_obstacle!(checker, slot, node)
         elseif text == NEVER_RESULT
             result = NEVER
         else

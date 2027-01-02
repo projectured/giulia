@@ -200,7 +200,7 @@ A fault of git refuses no move. The branch moves, its entry waits, and the answe
 | [BranchSetting.gl](../../../server/BranchSetting.gl) | `branch-settings` and `branches` |
 | [Sha1.gl](../../../server/Sha1.gl) | the number that git gives to a file, so the server knows which files differ |
 
-The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl), [SavedOriginsTest.jl](../../../test/SavedOriginsTest.jl) and
+The tests are [SaveTest.jl](../../../test/SaveTest.jl), [LoadTest.jl](../../../test/LoadTest.jl), [LoadServerTest.jl](../../../test/LoadServerTest.jl), [SavedOriginsTest.jl](../../../test/SavedOriginsTest.jl) and
 [GitBranchTest.jl](../../../test/GitBranchTest.jl), and the random comparisons `loads`, `exchange`, `git-merges` and `git-moves`
 ([testing-guide.md](../../guide/testing-guide.md#the-random-comparisons)).
 

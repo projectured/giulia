@@ -339,6 +339,122 @@ function load_old_things!(bound::BoundProgram, part::Int, version::Int)
     return things
 end
 
+const SMALLEST_WORD_LIMIT = 64
+const WORD_LIMIT_PART = 16                   # when more than this part of the texts has a word, the search makes the text of each definition
+
+# The things whose name, content or side parts had a word in any program, and the users and the methods of those with such a name: a content has the number of a thing in
+# the place of its name. What the last edit changed is there too, because the store can lack it. The answer is not complete when the word is in many texts. It is not complete either when the
+# program has a macro with a name in its `quote` that can mean a thing of another program, because the users of such a thing are not in the table.
+function load_word_things!(bound::BoundProgram, word::String)
+    if bound.program.store.program == 0 || length(bound.quoted_programs) != 0
+        return WordThings(false, Int[])
+    end
+    texts = load_searched_texts!(bound.program.store)
+    limit = SMALLEST_WORD_LIMIT + div(length(texts.keys), WORD_LIMIT_PART)
+    keys = find_texts_with(texts, word, limit)
+    if length(keys) > limit
+        return WordThings(false, Int[])
+    end
+    things = Int[]
+    named = Int[]
+    for index in bound.changed_things
+        if find_part(get_thing_name(bound, index), word, 1) != 0
+            push!(named, index)
+        else
+            push!(things, index)
+        end
+    end
+    for key in keys
+        if rem(key, PART_ROOM) == PART_NAME
+            add_things_with_text!(named, bound, key)
+        else
+            add_things_with_text!(things, bound, key)
+        end
+    end
+    for index in named
+        push!(things, index)
+        if load_thing!(bound, index).kind != KIND_GROUP
+            for user in load_users!(bound, index)
+                push!(things, user)
+            end
+            for member in load_members!(bound, index)
+                push!(things, member)
+            end
+        end
+    end
+    return WordThings(true, things)
+end
+
+# The texts of the store for a search, with those of the programs that came after the last search.
+function load_searched_texts!(link::ProgramStore)
+    texts = link.searched_texts
+    parts = combine_texts(["part IN (", make_number_text(PART_NAME), ", ", make_number_text(PART_CONTENT), ") OR part BETWEEN ", make_number_text(PART_REQUIRES), " AND ", make_number_text(PART_KEEPS)])
+    statement = 0
+    if texts.last_program == 0
+        statement = prepare_query!(link.store, QUERY_ALL_TEXTS, combine_texts(["SELECT part, version, program, text FROM changes JOIN texts ON texts.number = changes.version WHERE ", parts]))
+    else
+        # A change can give a thing a text that is in the store already, so the number of a text does not say whether it is new here. The `+` stops SQLite from a read of each row of
+        # these parts by the index of the parts, so it takes the index of the programs.
+        statement = prepare_query!(link.store, QUERY_LATER_TEXTS, combine_texts(["SELECT part, version, program, text FROM changes JOIN texts ON texts.number = changes.version WHERE program > ? AND +(", parts, ")"]))
+        bind_number!(statement, 1, texts.last_program)
+    end
+    while next_row!(statement)
+        key = read_number_column(statement, 2) * PART_ROOM + read_number_column(statement, 1)
+        if find_value(texts.places, key) == 0
+            append_text!(texts.bytes, read_text_column(statement, 4))
+            push!(texts.bytes, UInt8(0))
+            push!(texts.ends, length(texts.bytes))
+            push!(texts.keys, key)
+            set_value!(texts.places, key, length(texts.keys))
+        end
+        texts.last_program = get_larger(texts.last_program, read_number_column(statement, 3))
+    end
+    return texts
+end
+
+# The keys of the texts with a word, or of `limit + 1` of them when more have it.
+function find_texts_with(texts::SearchedTexts, word::String, limit::Int)
+    found = Int[]
+    first = 1
+    while first <= length(texts.bytes) && length(found) <= limit
+        # `memmove` of no bytes gives the address of its first argument.
+        start = ccall((:memmove, LIBC), Int, (Ptr{UInt8}, Ptr{UInt8}, Int), texts.bytes, texts.bytes, 0)
+        address = ccall((:memmem, LIBC), Int, (Int, Int, Ptr{UInt8}, Int), start + first - 1, length(texts.bytes) - first + 1, word, ncodeunits(word))
+        if address == 0
+            return found
+        end
+        place = find_text_around(texts, address - start + 1)
+        push!(found, texts.keys[place])
+        first = texts.ends[place] + 1
+    end
+    return found
+end
+
+# The text that has a byte at a place.
+function find_text_around(texts::SearchedTexts, byte_place::Int)
+    first = 1
+    last = length(texts.ends)
+    while first < last
+        middle = div(first + last, 2)
+        if texts.ends[middle] < byte_place
+            first = middle + 1
+        else
+            last = middle
+        end
+    end
+    return first
+end
+
+# Add the things that had a text as one of their parts.
+function add_things_with_text!(things::Vector{Int}, bound::BoundProgram, key::Int)
+    statement = prepare_query!(bound.program.store.store, QUERY_THINGS_WITH_TEXT, "SELECT DISTINCT thing FROM changes WHERE part = ? AND version = ?")
+    bind_number!(statement, 1, rem(key, PART_ROOM))
+    bind_number!(statement, 2, div(key, PART_ROOM))
+    for name in load_names!(bound.program, take_numbers!(statement))
+        push!(things, get_thing!(bound, name))
+    end
+end
+
 function load_named_things!(bound::BoundProgram, name::Int)
     program = bound.program
     link = program.store
@@ -440,16 +556,20 @@ function load_text_users!(bound::BoundProgram, name::Int)
     return things
 end
 
+# The groups of the program, in the order of their places in the memory. The list of the store and the list of the memory have all of them, and no other thing needs a look: a request can have
+# thousands of things in the memory, such as the callers of one function.
 function load_groups!(bound::BoundProgram)
-    for index in load_listed_things!(bound, LIST_GROUPS)
-        load_thing!(bound, index)
+    indices = load_listed_things!(bound, LIST_GROUPS)
+    for index in bound.new_groups
+        push!(indices, index)
     end
     groups = Int[]
-    for index in 1:length(bound.things)
-        thing = bound.things[index]
-        if thing.kind == KIND_GROUP
+    last = 0
+    for index in sort_numbers(indices)
+        if index != last && load_thing!(bound, index).kind == KIND_GROUP
             push!(groups, index)
         end
+        last = index
     end
     return groups
 end

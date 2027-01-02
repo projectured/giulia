@@ -589,6 +589,8 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         end
     elseif node.kind == NODE_MACRO_CALL
         print_line_call!(printer, node, rest)
+    elseif is_preserve_block(node)
+        print_preserve!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_GLOBAL
@@ -1377,7 +1379,7 @@ end
 # Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them.
 function ends_with_async(printer::Printer, node::Node)
     last = get_last_part(printer, node)
-    return last.kind == NODE_CALL && starts_task(last.name) || last.kind == NODE_MARK || last !== node && find_mark(printer, last) != ""
+    return last.kind == NODE_CALL && starts_task(last.name) || is_preserve_block(last) || last.kind == NODE_MARK || last !== node && find_mark(printer, last) != ""
 end
 
 # Whether the text of a part of a macro call ends with an operator as a value, as in `x = ==`. Behind a space, Julia reads the next part as the second value of this operator.
@@ -1416,6 +1418,10 @@ function get_last_part(printer::Printer, node::Node)::Node
 end
 
 function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int)
+    if is_keyword_pairs(node)
+        print_name!(printer, node.children[1].name)
+        return
+    end
     # The reader takes `(@inbounds name = value)`, and not `@inbounds(name = value)`, because Julia reads a name with a value in the parentheses of a call.
     if is_enclosed && node.kind == NODE_MARK && is_atomic(node.children[1]) && find_mark(printer, node) != "@atomic" && node.children[1].kind != NODE_ASSIGNMENT
         # `@atomic(:monotonic, object.field)`
@@ -1426,6 +1432,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
         print!(printer, find_mark(printer, node))
         print_parts!(printer, node.children[1], true, rest)
+    elseif is_preserve_block(node) && has_preserved_loop(node)
+        print_preserve_call!(printer, node, rest)
     elseif is_colon_value(node)
         if printer.is_colon_in_list
             print!(printer, ":")
@@ -1467,6 +1475,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print!(printer, ":")
         print!(printer, get_name_text(printer, node.name))
     elseif node.kind == NODE_BOOL
+        print!(printer, find_note(printer, node, NOTE_FORM))
         if node.name == 1
             print!(printer, "true")
         else
@@ -1486,7 +1495,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
     elseif node.kind == NODE_PATTERN
-        print!(printer, get_text(printer.names, node.name))
+        print_pattern!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_FACT
         print_fact!(printer, node, rest)
     elseif node.kind == NODE_RESTRICTIONS
@@ -1600,6 +1609,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call_values!(printer, values, 2, rest)
     elseif is_conditional(node)
         print_conditional!(printer, node, rest)
+    elseif is_preserve_block(node)
+        print_preserve!(printer, node, rest)
     elseif node.kind == NODE_BLOCK && node.name != 0
         print_statement_list!(printer, node, rest)
     elseif node.kind != NODE_NAME && is_code_only(node)
@@ -1681,7 +1692,14 @@ end
 
 # Whether the value of a keyword or of a named part is the variable with its name.
 function is_short_keyword(node::Node)
-    return length(node.children) == 0 || node.children[1].kind == NODE_NAME && node.children[1].name == node.name
+    if length(node.children) == 0
+        return true
+    end
+    value = node.children[1]
+    if is_keyword_pairs(value)
+        value = value.children[1]
+    end
+    return value.kind == NODE_NAME && value.name == node.name
 end
 
 function print_call!(printer::Printer, node::Node, rest::Int)
@@ -1696,11 +1714,11 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_ASSIGN
         print_dotted_assignment!(printer, node, rest)
     elseif (node.name == NAME_MINUS || node.name == NAME_PLUS) && length(node.children) == 1
-        # `-1` is a number, and `-(1)` is the minus before a number.
+        # `-1` is a number, and `-(1)` is the minus before a number. `+0x1f` is a number, and `-0x1f` is the minus before one.
         value = node.children[1]
         print_dot!(printer, node)
         print_name!(printer, node.name)
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
+        print_value!(printer, value, node.name == NAME_PLUS && value.kind == NODE_DIGITS || is_number_with_sign(printer, value) || takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif stands_before_value(node)
@@ -1835,6 +1853,38 @@ function print_joined_list!(printer::Printer, parts::Vector{Node}, has_type::Boo
         end
     end
     print!(printer, "]")
+end
+
+# Print `GC.@preserve items value`.
+function print_preserve!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "GC.@preserve ")
+    for variable in node.children[1].children
+        print_name!(printer, variable.name)
+        print!(printer, " ")
+    end
+    value = node.children[2]
+    if prints_own_mark(value)
+        print_simple_statement!(printer, value, rest)
+    else
+        print_value!(printer, value, false, rest)
+    end
+end
+
+# Whether the value of a `GC.@preserve` is a loop `for`, also one with a mark.
+function has_preserved_loop(node::Node)
+    value = node.children[2]
+    return value.kind == NODE_FOR || value.kind == NODE_MARK && value.children[1].kind == NODE_FOR
+end
+
+# Print `GC.@preserve(items, for … end)`. In parentheses, in a call and in an array, Julia reads no `for` behind a space.
+function print_preserve_call!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "GC.@preserve(")
+    for variable in node.children[1].children
+        print_name!(printer, variable.name)
+        print!(printer, ", ")
+    end
+    print_value!(printer, node.children[2], node.children[2].kind == NODE_MARK, rest + 1)
+    print!(printer, ")")
 end
 
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
@@ -2093,6 +2143,8 @@ function find_long_part(printer::Printer, node::Node)::Bool
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
         return has_new_line(written, 1, ncodeunits(written))
+    elseif node.kind == NODE_PATTERN
+        return find_note(printer, node, NOTE_TEXT) != ""
     end
     for child in node.children
         if is_block_value(node, child) || find_long_part(printer, child)
@@ -2173,13 +2225,13 @@ function print_operation!(printer::Printer, node::Node, rest::Int)
     if node.name == NAME_COLON
         for index in 1:(length(node.children) - 1)
             part = node.children[index]
-            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(part) || index == 1 && has_own_lines(part)
+            is_enclosed = takes_rest(part) || starts_with_comparison(printer, part) || index > 1 && starts_with_colon(printer, part) || index == 1 && has_own_lines(part)
             print_value!(printer, part, is_enclosed, measure_range_rest!(printer, node.children, index, rest))
             print!(printer, ":")
         end
         # Julia reads `a::b` as a value with a type.
         last = node.children[length(node.children)]
-        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(last), rest)
+        print_value!(printer, last, takes_rest(last) || starts_with_comparison(printer, last) || starts_with_colon(printer, last), rest)
         return
     end
     print_value!(printer, node.children[1], needs_left_parentheses(printer, node, node.children[1]), width)
@@ -2315,6 +2367,14 @@ function print_written_text!(printer::Printer, written::String, indent::Int)
     end
 end
 
+# Print a pattern or the text of a change. It keeps its lines in each place, because a `\n` in it is no new line of the text.
+function print_pattern!(printer::Printer, literal::String)
+    last = find_pattern_end(literal)
+    print!(printer, get_text_part(literal, 1, 1))
+    print_written_text!(printer, get_text_part(literal, 2, last), get_line_indent(printer) + 4)
+    print!(printer, get_text_part(literal, last + 1, ncodeunits(literal)))
+end
+
 # Print a text or a part of it, with `size` spaces before each line after the first one. A line with no byte gets them only with `is_filled`: when all
 # other lines start with a space, because then the reader must count this line.
 function print_shifted_text!(printer::Printer, written::String, size::Int, is_filled::Bool)
@@ -2381,13 +2441,13 @@ end
 
 # Print the value at a place of a text with values in it, which stands before a part of the text.
 function print_joined_value!(printer::Printer, node::Node, index::Int)
-    print_text_value!(printer, node.children[index], peek_byte(get_text(printer.names, node.children[index + 1].name), 1))
+    print_text_value!(printer, node.children[index], get_text(printer.names, node.children[index + 1].name), 1)
 end
 
-# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. `next` is the byte behind it.
-function print_text_value!(printer::Printer, value::Node, next::Int)
+# Print a value in a text or in a command: a name as `$name`, and each other value in parentheses. The place in `text` is the one behind it.
+function print_text_value!(printer::Printer, value::Node, text::String, place::Int)
     append_byte!(printer.bytes, 36)
-    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(next)
+    if value.kind == NODE_NAME && is_name_text(get_text(printer.names, value.name), 1, ncodeunits(get_text(printer.names, value.name))) && !continues_name(text, place)
         print_name!(printer, value.name)
     else
         was_flat = printer.is_flat
@@ -2546,8 +2606,8 @@ function starts_with_comparison(printer::Printer, node::Node)::Bool
 end
 
 # Whether the text of a value starts with a `:`. Directly behind the `:` of a range, the two would be one sign.
-function starts_with_colon(node::Node)
-    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE
+function starts_with_colon(printer::Printer, node::Node)
+    return node.kind == NODE_SYMBOL || node.kind == NODE_QUOTE || node.kind == NODE_BOOL && find_note(printer, node, NOTE_FORM) == ":"
 end
 
 # Whether the text of a value starts with the `(` of a tuple or of statements. Directly behind a `-` or a `!`, Julia reads the parts as the values of a call.
@@ -2561,13 +2621,13 @@ function starts_with_list(printer::Printer, node::Node)
         start = start.children[1]
     end
     return start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE && start.name == 0 || start.kind == NODE_NAMED_TUPLE && length(start.children) > 0 ||
-           start.kind == NODE_SPLAT_NAMED_TUPLE || start.kind == NODE_BLOCK && start.name != 0
+           start.kind == NODE_SPLAT_NAMED_TUPLE || start.kind == NODE_BLOCK && start.name != 0 && !is_preserve_block(start)
 end
 
 # Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `test ? value : other`, `x -> value`, `@async value` or
 # `@inbounds value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || node.kind == NODE_MARK || is_operator_value(node)
+    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || is_preserve_block(node) || node.kind == NODE_MARK || is_operator_value(node)
 end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
@@ -2580,7 +2640,7 @@ function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && !stands_before_value(node) ||
-           node.kind == NODE_BLOCK && node.name != 0 || node.kind == NODE_KEPT
+           node.kind == NODE_BLOCK && node.name != 0 && !is_preserve_block(node) || node.kind == NODE_KEPT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because
@@ -2620,7 +2680,7 @@ function is_number_with_sign(printer::Printer, node::Node)
         digits = find_note(printer, node, NOTE_DIGITS)
         return node.name < 0 || digits != "" && get_byte(digits, 1) == 43
     end
-    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-")
+    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-") || node.kind == NODE_DIGITS && get_byte(find_note(printer, node, NOTE_DIGITS), 1) == 43
 end
 
 # Whether the text of a value ends with a number and its sign, as `-1` and `a * -1`. A `-` before such a number has it in parentheses.

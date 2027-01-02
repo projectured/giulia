@@ -1,6 +1,6 @@
 # Keywords from a value: `(; width = 3, options...)`, `draw(text; options...)` and `function draw(text; options...)`. Each run is compared with stock Julia.
 
-load_helpers("LanguageRun", "LanguageText")
+load_helpers("LanguageRun", "LanguageText", "CallComparison", "LibraryCalls")
 
 const KEYWORDS_START = TEXT_FUNCTIONS * """
     # The same value, for a caller that does not know its type.
@@ -197,6 +197,54 @@ const COUNTED_KEYWORD_CALLS = [
     "by_count(Any[1, 2]...)", "by_count(Any[\"a\", 2, 3, 4]...)", "by_count(Any[\"a\", 2, 3, 4]...; O...)", "by_count(Any[1]...; O...)", "by_count(Any[1, 2, 3]...; O...)",
     "by_count(Any[]...; a = 2)", "by_count(Int[1, 2, 3]...; a = 2)", "by_count(Int[1]...; a = 2)", "by_count(Int[1, 2]...; c = 4)"]
 
+# The method for one count needs a keyword, and the call gives none. Only a list with this count throws for it, also when a method for each count can fit.
+const NEEDED_KEYWORD_METHODS = """
+    struct Color{T}
+        red::T
+        green::T
+    end
+    function Color{Int}(red, green = 1)
+        return Color(red, green)
+    end
+    function Color{Int}(args...; options...)
+        return Color(args...; options...)
+    end
+    function Color(; red, green = 1)
+        return Color(red, green)
+    end
+    function Color{Int}(; red, green = 1)
+        return Color(red, green)
+    end
+    function make_color(values)
+        color = Color{Int}(values...)
+        return (color.red, color.green)
+    end
+    function pick_count(red, green = 1)
+        return (red, green)
+    end
+    function pick_count(; red, green = 1)
+        return ("keywords", red, green)
+    end
+    function pick_rest(red, green; size)
+        return ("two", red, green, size)
+    end
+    function pick_rest(items...)
+        return ("all", items)
+    end
+    """
+
+const NEEDED_KEYWORD_CALLS = [
+    "make_color([1, 2])", "make_color([3])", "make_color(Int[])", "make_color([1, 2, 3])", "make_color(Any[1, 2])", "make_color(Any[])", "pick_count([1, 2]...)", "pick_count([1]...)", "pick_count(Int[]...)",
+    "pick_count([1, 2, 3]...)", "pick_count(Any[1, \"b\"]...)", "pick_count(Any[]...)", "pick_count(Any[1, 2, 3]...)", "pick_count(Any[]...; red = 5)", "pick_rest([1, 2]...)", "pick_rest([1]...)",
+    "pick_rest(Int[]...)", "pick_rest(Any[1, 2, 3]...)", "pick_rest(Any[1, 2]...)", "pick_rest(Any[1, 2]...; size = 3)"]
+
+@testset "a call with a list whose method needs a keyword for one count" begin
+    @test find_value_differences(NEEDED_KEYWORD_METHODS, NEEDED_KEYWORD_CALLS) == []
+    methods = replace(NEEDED_KEYWORD_METHODS, "values..." => "(2 * value for value in values)...")
+    values = ["string(make_color($list))" for list in ("[1, 2]", "[3]", "Int[]", "[1, 2, 3]", "Any[1, 2]", "Any[]")]
+    @test find_call_differences(methods, values; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")) == []
+end
+
 @testset "a call whose methods have other keywords for each count" begin
     @test find_value_differences(COUNTED_METHODS, [COUNTED_KEYWORD_CALLS; hide_lists([filter(contains("O..."), COUNTED_KEYWORD_CALLS); "by_count(Any[1]...; O..., b = 2)"])]) == []
     find_count_errors(body) = [message for (_, _, message) in find_errors(ask_about(KEYWORDS_START * COUNTED_METHODS * "function f(items::Vector{Any})\n    return $body\nend\n"))]
@@ -377,13 +425,55 @@ const REFUSED_OTHER_KEYWORD_CALLS = [
     @test find_value_differences(OTHER_KEYWORD_METHODS, hide_lists([filter(contains("..."), OTHER_KEYWORD_CALLS); REFUSED_OTHER_KEYWORD_CALLS])) == []
 end
 
-const OTHER_KEYWORDS_USE = "`options`: a method can only give its other keywords to a call, as `options...` behind a `;`, and count them with `length(options)`"
+# The value of `options` is the `Base.Pairs` of the keywords.
+const KEYWORD_PAIRS_METHODS = """
+    function find_size(; options...)
+        return haskey(options, :size) ? options[:size] : length(options)
+    end
+    function list_keywords(x; a = 1, options...)
+        found = []
+        for (name, value) in options
+            push!(found, (name, value))
+        end
+        return (found, [name for name in keys(options)], values(options), isempty(options), get(options, :b, 0))
+    end
+    function give_keywords(; options...)
+        return options
+    end
+    function keep_keywords(; options...)
+        return (; options)
+    end
+    function pass_keywords(; options...)
+        return find_width(; options, options...)
+    end
+    function find_width(; options, width = 0)
+        return (width, options[:width], options == pairs((; width)))
+    end
+    function find_later(; options...)
+        find = name -> get(options, name, nothing)
+        return (find(:a), find(:b), map(options -> options + 1, [1, 2]), [options for options in 1:2])
+    end
+    function use_closure(action)
+        return action(; a = 1, b = "two")
+    end
+    function pass_in_order(; options...)
+        return string(options..., "!")
+    end
+    """
+
+@testset "the other keywords as a value" begin
+    values = ["find_size()", "find_size(; size = 3)", "find_size(; a = 3, b = 4)", "list_keywords(1)[1]", "list_keywords(1)[3]", "list_keywords(1)[4]", "list_keywords(1)[5]", "list_keywords(1; b = 2)", "list_keywords(1; a = 3)[1]", "list_keywords(1; a = 3)[4]", "list_keywords(1; c = \"c\", a = 3, b = 2.5)", "give_keywords(; a = 1, b = 2) isa AbstractDict{Symbol,Int}",
+              "give_keywords(; a = 1, b = 2)[:b]", "give_keywords(; a = 1)[:b]", "length(give_keywords())", "string(give_keywords(; a = 1))", "keep_keywords(; a = 1).options[:a]", "pass_keywords(; width = 4)",
+              "find_later(; b = 3)", "use_closure((; options...) -> sum(length(string(name, value)) for (name, value) in options))", "pass_in_order(; a = 1, b = 2)", "pass_in_order()"]
+    @test find_call_differences(KEYWORD_PAIRS_METHODS, ["string($value)" for value in values]; library = CALL_LIBRARY * read_groups("iterator.gl", "generator.gl", "fold.gl")) == []
+end
+
+const KEPT_KEYWORDS = "`options`: options has the other keywords of the call and keeps them, so give the new value another name"
 
 @testset "the errors of a method that takes each other keyword" begin
-    for use in ["options.a", "options[1]", "options", "string(options)", "options == (;)", "(options, 1)", "(; options)", "count_all(; a = options)", "length(options, 1)"]
-        @test find_text_errors("function f(x; options...)\n    return $use\nend\n") == [OTHER_KEYWORDS_USE]
+    for statement in ["options = 1", "options = (; options...)", "options, place = (1, 2)", "find = () -> (options = 1; 2)"]
+        @test find_text_errors("function f(x; options...)\n    $statement\n    return 1\nend\n") == [KEPT_KEYWORDS]
     end
-    @test find_text_errors("function f(x; options...)\n    for option in options\n    end\n    return 1\nend\n") == [OTHER_KEYWORDS_USE]
     @test find_text_errors("function f(x; options..., a = 1)\n    return 1\nend\n") == ["`options...`: a keyword with `...` takes each other keyword of a call, so write it as the last one"]
 end
 

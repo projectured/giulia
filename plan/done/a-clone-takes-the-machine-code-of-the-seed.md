@@ -1,7 +1,7 @@
 # A clone takes the machine code of the seed
 
 > **Status (2027-01-01):** the user agreed to the way and to its price on 2027-01-01 with the word "ok" ([decision 391](../../documentation/design/architecture-decisions.md)). The conditions in section 3 come from the coordinator of the work. All
-> other choices are proposals. The branch is `seed-gives-its-code`, on top of the sixth join. It goes into the join after that one.
+> other choices were proposals. It is on `main` since 2027-01-02, in 0b9c4b060 (group 1 of the joins after the sixth one).
 
 ## 1. The problem
 
@@ -102,7 +102,7 @@ passes: one in the start and two in `write-seed`. With a seed of another version
   **Done on 2027-01-02:** without a change the five tests of `SeedBlocksTest.gl` pass. Each of six changes takes one rule away, and at least one test is then red: the version of LLVM, the code that makes a block, the name of the processor, its
   features, the text, and the check of the file.
 - [x] **Step 4: the documents:** decisions 81, 82 and 391, [seed.md](../../documentation/package/server/seed.md), build-guide.md and testing-guide.md.
-- [ ] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user. *Open:* `exact`, which the join measures one time for all its parts.
+- [x] **Step 5: the measures** of C5, and one `exact`. The row "the seed in git" passes its step of 5 % with the agreement of the user. `exact` of the join, 133 rows: "the seed in git" has 8,338,469 bytes, 14.5 % more than the seed on `main` before it and 17.0 % more than the older record. No other row is more than 3.9 % worse.
   The first start on 2027-01-02, c58869ede against a30ae0fc0 with a seed of its source, LLVM 22, the middle of three starts each, at a load of 17 on 32 processors:
 
   | | Before | With the blocks of the seed |
