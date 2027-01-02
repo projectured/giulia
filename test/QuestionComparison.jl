@@ -84,7 +84,8 @@ describe_question(program, number) = (question = program.questions[number]; (que
 """
 The answer to each question that the definitions of a program and their code need, and the summary and each fact of each function, with the
 questions that it read. The code needs that of each slot that it calls, and the compiler makes some of them, such as `select f(T)`. The numbers of the
-sets of compiler functions are different in each program, so such a set has the names of its functions.
+sets of compiler functions are different in each program, so such a set has the names of its functions. The first question of a circle reads the others, and each other one reads the first
+(`connect_circle!`). Each question of the circle can be the first, so an answer in a circle is here without its reads of other answers in a circle.
 """
 function collect_answers(questions)
     (; program) = questions
@@ -106,7 +107,8 @@ function collect_answers(questions)
         reads = question.reads[1:2:end]
         answer = question.kind == Compiler.ASK_COMPILER_PARTS ? "" : program.answers.texts[question.answer]
         is_current = Compiler.get_question_state(program, number) == Compiler.STATE_VALID && (question.is_in_circle || all(program.questions[question.reads[index]].answer == question.reads[index + 1] for index in 1:2:length(question.reads)))
-        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, reads)))
+        compared_reads = filter(read -> !(question.is_in_circle && program.questions[read].is_in_circle), reads)
+        answers[key] = (answer, is_current, question.is_in_circle, Set(map(describe_read, compared_reads)))
         append!(waiting, reads)
         question.kind in (Compiler.ASK_CODE, Compiler.ASK_DIRECT_CODE) || continue
         for slot in Compiler.read_code(program, answer).slots
