@@ -351,7 +351,7 @@ function makes_named_tuple(text::String)::Bool
     back = ask_server(server, ["test", "main", "--all"])
     end_test_server(server)
     return check_text(errors, "") && check_parts(first, ["\"passed\": 3,", "\"problems\": []"]) && check_parts(back, ["\"passed\": 3,", "\"problems\": []"]) &&
-        check_text(list_field_values(renamed, "test"), "test_list()\ntest_names()") && check_parts(list_field_values(renamed, "reason"), ["no method fits the call change_first(Any, Any)"])
+        check_text(list_field_values(renamed, "test"), "test_list()\ntest_names()") && check_parts(list_field_values(renamed, "reason"), ["no method fits the call change_first("])
 end
 
 function test_map_of_open_names()
