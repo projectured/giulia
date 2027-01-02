@@ -3281,6 +3281,10 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_EMPTY_ARRAY
         read_index!(reader, node)
+    elseif node.kind == NODE_CALL && node.name == NAME_COLON_TYPE && length(node.children) == 0 && !reader.reading.is_in_code
+        # As in Julia, `Colon()` is the function `:`.
+        node.kind = NODE_NAME
+        node.name = NAME_COLON
     end
     if node.kind == NODE_NAME
         check_used_name!(reader.reading, node.name, node.line)

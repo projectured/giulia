@@ -76,7 +76,9 @@ end
 # The type of a call whose name `is_task_name` knows.
 function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
     types = find_argument_types!(checker, node)
-    if node.name == NAME_CONDITION
+    if tests_open_task_value(checker.program, node.name, types)
+        return find_open_call_type!(checker, node, [NAME_ANY])
+    elseif node.name == NAME_CONDITION
         return NAME_CONDITION
     elseif node.name == NAME_YIELD
         return NAME_NOTHING_TYPE
@@ -119,6 +121,16 @@ function find_task_call_type!(checker::FunctionChecker, node::Node)::Int
         check_task_keywords!(checker, node, types, ["error"], SCHEDULE_FORM)
     end
     return NAME_TASK
+end
+
+# Whether the run tests the value of a `sleep` or of an `errormonitor`: the value has an open type, and it can fit.
+function tests_open_task_value(program::Program, name::Int, types::Vector{Int})
+    if name != NAME_SLEEP && name != NAME_ERRORMONITOR || length(types) != 1 || types[1] == 0 || !is_open_type(program, types[1])
+        return false
+    elseif name == NAME_SLEEP
+        return can_meet(program, types[1], NAME_REAL)
+    end
+    return can_meet(program, types[1], NAME_TASK)
 end
 
 # Check that a value is a function that takes no values. The run tests a value of an open type.

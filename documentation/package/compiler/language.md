@@ -68,7 +68,8 @@ end
 - **A default value is a part of the method.** The call `f(1)` of `f(a::Int, b::Int = g(a))` runs `g(a)`, so the rule of a set holds for each default value too, also for the own `keeps` of
   a method.
 
-A default value can use the arguments before it, and its type must fit the type of its argument. A method with default values is also a method
+A default value can use the arguments before it, and its type must fit the type of its argument. When only the run knows the type of the value, as in
+`f(items::Vector{Any}, size::Int = items[1])`, the call without this argument selects its method with the value, and it throws a `MethodError` when no method takes it. A method with default values is also a method
 for each shorter list of values: `f(a::Int, b::Int = 2)` is also the method `f(Int)`, whose code computes `b = 2` and calls `f(a, b)`. So
 the call selects its method as in Julia, and the method with the fewest types wins. Such a method can not have the types of another method of
 the function, because Julia keeps only the later one of the two.
@@ -82,8 +83,8 @@ A call gives a keyword as `draw(text; size = 14)`, as `draw(text, size = 14)` or
 name of a keyword is no variable of the method that calls, so `draw(text, size = size)` can give the constant `size`. The
 values before the `;` select the method, and the keywords do not, as in Julia. But a call with keywords selects only among the methods that have
 a keyword, when one of them fits. A method without a keyword takes no call with one, also not when its default values lead to a method that has the keyword.
-A keyword that the call does not give gets its default value, which can use each argument before it. The order
-of the keywords in a call changes nothing.
+A keyword that the call does not give gets its default value, which can use each argument before it. When only the run knows the type of this value, as in `gap::Int = STYLE[:gap]`, the run tests it. The call computes each
+default value first, and then it throws a `MethodError` for one that does not fit, as in Julia. The order of the keywords in a call changes nothing.
 
 When the compiler knows the method, a call that gives a keyword that the method does not have, a value that never fits the type of its keyword, or no
 value for a keyword without a default value is an error at the call. With a value of an open type before the `;`, the method is selected
@@ -1898,8 +1899,8 @@ end
 
 - **The loop is a plain loop with a hidden count,** also in its time and in its facts. It makes no value in the memory for a pass. `for pair in enumerate(items)` gives the tuple itself.
 - **`enumerate` takes each value that a `for` takes:** an array, a text, a tuple, a range, `eachindex(items)`, a value of an open type, and a struct with an [`iterate`](#a-loop-over-a-value-of-the-program-iterate).
-- **`zip` takes two lists or more, and the shortest one ends the loop.** The first list is each value that a `for` takes. A range there is a value of the library. Each other list is an array or a tuple, and the compiler must know this. Julia also takes
-  a text and a struct there.
+- **`zip` takes two lists or more, and the shortest one ends the loop.** The first list is each value that a `for` takes. A range there is a value of the library. Each other list is an array, a tuple or a value of an open type. For an open type, the loop
+  calls `iterate` in the run, so each list of Julia is right there, such as a text or a struct. A later list whose type the compiler knows, and which is a text or a struct, is an error of the check, and Julia takes it.
 - **Both are values at each other place,** as in `map(f, enumerate(items))` and `pairs = zip(items, others)`: an `Enumerate` and a `Zip` of the [library](../library/library.md#loops-over-another-collection). A `for` over `enumerate(items)` or
   `zip(items, others)` never makes this value.
 - **The value of a `zip` holds two or three collections,** and each one can be a text or a struct with an `iterate`. So `pairs = zip(items, "ab")` is right, and a `for` over `pairs` then has the elements of both.
@@ -1983,7 +1984,7 @@ A new line ends the value before it, so `where = 3` in the next line is an assig
 | --- | --- |
 | a closure | `x -> value`, `(x, y::Int) -> value`, `() -> value`, `function (x)` … `end`, `x -> begin` … `end` |
 | a closure as the first value of a call | `each(items) do item` … `end` |
-| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`, and so are [functions that take no own method](#a-function-of-the-language-as-a-value), such as `string` and `typeof`. |
+| a function as a value | `width`, where no variable has this name. A function of the language with own methods is one too: `length` in `map(length, items)`, and `+` in `reduce(+, items)`. A `:` alone is the function `:`, as in `matrix[:, 1]` and `view(matrix, :, 1)`. Its type is `Colon`, `Colon()` gives it too, and `(:)(1, 3)` is `1:3`. `===`, `!==`, `isa` and `<:` are values too, as in `run(isa, value, Int)`, and so are [functions that take no own method](#a-function-of-the-language-as-a-value), such as `string` and `typeof`. |
 | a call of a value | `action(x)` where `action` is a variable, `cell.compute(x)`, `make(1)(2)` |
 | the type of a value | `value::Type` |
 | a local function | `name(x) = value` or `function name(x)` … `end` inside a function, as a statement |
@@ -2563,7 +2564,7 @@ end
   Without a value, the wait gives `nothing`. `wait(condition)` in a loop with a test is the way to wait for a state, because another task can change the state before the task runs again.
 - **An exception** that no `catch` in the task takes ends this task, and the others go on. `task.state` is then `:failed`, and `task.exception` has the exception. Each `wait` and `fetch` of the task throws a
   `TaskFailedException`. When this exception ends the run, the reason of the run names the exception inside of the task and the calls that waited there. A failed task for which nobody waits says nothing, as in Julia.
-- **`errormonitor(task)`** gives the task, and writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception, in an executable with the text of its `showerror`. It is an effect outside of the program.
+- **`errormonitor(task)`** gives the task, or throws a `MethodError` when a value of an open type is no task. It writes one line to the standard error when an exception ends it: `UNHANDLED TASK ERROR: ` and the exception, in an executable with the text of its `showerror`. It is an effect outside of the program.
 - **`Base.isempty(condition)`** says whether no task waits for the condition. **`Base._wait2(task, waiter)`** puts the task `waiter`, which did not start, into the line when `task` ends. The library uses both, and Julia
   has them with these names. **`Base._wait2(seconds, waiter)`** puts such a task into the line after a number of seconds, as if it slept from now on. Julia does not have this form. The timers of the library use it.
 - **`Base._wait2(nothing, waiter)`** keeps a task that did not start for the end of the program. Julia does not have this form. `atexit` of [the library](../library/library.md#the-end-of-a-program) uses it. The process calls the function
@@ -2624,7 +2625,7 @@ exception of the run in Julia. These forms are refused: `@atomic object.field + 
 
 ### The clock
 
-- **`sleep(seconds)`** lets the task wait for this time or a little longer, and the other tasks run. The number has any number type. When all tasks sleep, the process uses no processor time. A number below 0 and `NaN`
+- **`sleep(seconds)`** lets the task wait for this time or a little longer, and the other tasks run. The number has any number type, and a value of an open type that is no number throws a `MethodError`. When all tasks sleep, the process uses no processor time. A number below 0 and `NaN`
   throw an `ArgumentError`, and a number whose milliseconds do not fit into a `UInt64` throws an `InexactError`, as in Julia.
 - **Tasks that sleep** go on in the order of their times. Two with the same time go on in the order of their calls.
 - **`time()`** gives the seconds since 1970 as a `Float64`, and **`time_ns()`** the nanoseconds of a clock that nobody sets, as a `UInt64`.
@@ -2848,6 +2849,8 @@ end
 - An element of `Vector{T}(undef, count)` has no value before the first write. A number, a `Bool`, a character and an address are 0 then, where Julia gives any bits. Each other
   element throws an `UndefRefError` at a read, as in Julia, and so does a `for` over the array. It prints as `#undef`. In an array of a union with `Nothing` whose other
   members hold only numbers, each element is `nothing`, as in Julia. A struct that holds only numbers has 0 in each field. A tuple follows the same rules with its parts.
+- The count of a new array is an `Int`, or a value of an open type. The run tests such a value: each `Integer` is a count, as in Julia, and another value throws a `MethodError`. Its text names `Vector` without the type of the elements. Julia also
+  takes a tuple, such as `(3,)`, and the run throws a `MethodError` for it.
 - `values[index] = value` computes the value first, then the array and the index, as Julia does. When the index has an `end`, the array comes first, as in Julia, also when
   the `end` belongs to an index inside of it, such as that of `values[places[end]] = value`.
 - `values[find(x)] += 1` computes `find(x)` first, then it reads the array `values` and the old element, as Julia does.
@@ -2919,8 +2922,8 @@ end
   and in a method with `declares(!makes)`, write a type for the argument, as in `item::Item`. The type of the result, as in `item.size::Int`, helps less, because the read still makes a box.
 - **A condition can not compute with such a field.** `requires(item.size * 2 < 10)` is an error when the type of `item` is not known, as for each other open value: the run selects the method of `*`, and this method can change something. The same holds for
   `provides(…)` and for a method with `keeps(!writes)`, `keeps(!outside_effect)` or `keeps(same_result)`. Write `item::Item`, `item.size::Int`, or `item isa Item &&` before the use.
-- **A place that needs a type that the compiler knows takes no such field.** Examples are the count in `Vector{Int}(undef, item.size)`, the text of `parse`, the second list of a `zip`, the time of a `sleep`, a value for C, a default value with a written type as in
-  `count::Int = item.size`, and the result of a test, of the start function of an executable and of `make_state()`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
+- **A place that needs a type that the compiler knows takes no such field.** Examples are the text of `parse`, the count of `rand`, a value for C, and the result of a test, of the start function of an executable and of `make_state()`. The run
+  tests the value at each other place: the count in `Vector{Int}(undef, item.size)`, a later list of a `zip`, the time of a `sleep`, the task of an `errormonitor`, and a default value with a written type as in `count::Int = item.size`. The error says what to write: `item.size::Int` for a value, and `::Bool` or `::Int` behind the arguments for a result.
 - **For each other type of the value,** such as an abstract type `Item` of the program or `Union{Label,Point}`, the result has the type that the fields with this name have, in the structs that the value can be. When these fields have
   two types, it is the same type as for a call that selects one of two methods with these results.
 - **When no struct of the program has the field,** a use whose value can have each type gets a warning, because a tuple with names can have the name
@@ -3870,7 +3873,7 @@ end
 | ``write `Task(f)`, where `f` is a function without arguments, …`` | a `Task` of another value, or of a function that takes values |
 | ``write `schedule(task)`, …``, ``write `notify(condition)` or …`` | another number of values, or a keyword that Julia does not have there |
 | ``write `errormonitor(task)` ``, ``write `Base.isempty(condition)` ``, ``write `Base._wait2(task, waiter)` `` | another number of values, or a keyword |
-| ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is no number. A value of an open type gets the end of ``… needs a value of an exact type, …`` |
+| ``write `sleep(seconds)` ``, ``sleep needs a number of seconds, …`` | a `sleep` without a value, with two values, or with a value that is never a number. The run tests a value of an open type |
 | ``write `call_system(:name, values...)` with a function of Linux for files, …`` | another name, or a first value that is no written symbol |
 | ``write `rand()`, `rand(count)`, …``, ``write `Random.seed!(number)` `` | another number of values, a keyword, or a range with a step |
 | ``rand needs an array, …`` | a `rand` of a text, of a type, or of a count with a second count |
@@ -4102,6 +4105,7 @@ difference, and "no decision yet" stands where nobody accepted it.
 | `last` of a rule over a `take` or a `drop` gives the last item. Julia throws a `MethodError`. | [library.md, the rules without brackets](../library/library.md#the-rules-without-brackets) | no decision yet |
 | A tuple in a place of the type `NamedTuple` throws a `MethodError`. Julia throws a `BoundsError` or a `TypeError`. | [Tuples of each length](#tuples-of-each-length) | no decision yet |
 | `push!(list, values...)` for an array whose type only the run knows adds the values before one of a wrong type, and then throws. Julia adds none. | [The elements of a list](#a-method-with-any-number-of-values-and-the-elements-of-a-list) | no decision yet |
+| A tuple such as `(3,)` as the count of a new array throws a `MethodError`, when only the run knows that it is a tuple. Julia makes the array. | [The cases where the result of Julia needs care](#the-cases-where-the-result-of-julia-needs-care) | no decision yet |
 | `append!` of an array that has a place without a value throws an `UndefRefError`. Julia copies the place. | [library.md, the functions for collections, and `something`](../library/library.md#the-functions-for-collections-and-something) | no decision yet |
 | `summary` of a function throws an `ArgumentError`. | [library.md, texts from other values](../library/library.md#texts-from-other-values) | no decision yet |
 | `wait` of the task that runs throws an `ErrorException`. | [Tasks](#tasks) | no decision yet |
