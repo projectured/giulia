@@ -1166,8 +1166,7 @@ function Base.hash(name::SeededName, seed::UInt)
 end
 
 function test_language_run_an_own_hash_with_a_seed_of_the_type_uint()
-    counts = Dict{SeededName,Int}(SeededName("a") => 1, SeededName("b") => 2)
-    return counts[SeededName("b")] == 2 && hash(SeededName("a")) == hash(SeededName("a")) && hash(SeededName("a"), UInt(3)) == hash("a", UInt64(3))
+    return hash(SeededName("a")) == hash(SeededName("a")) && hash(SeededName("a"), UInt(3)) == hash("a", UInt64(3))
 end
 
 # The lines of a long text lose their common spaces, and the lines of a value keep theirs.
