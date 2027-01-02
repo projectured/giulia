@@ -1253,14 +1253,46 @@ function is_method_code(names::TextTable, slot::Int)
            (is_counted_method(names, slot) || has_keyword_part(names, slot) || is_exact_slot(names, slot))
 end
 
-# The slot whose code such a call runs for one of these methods. The general code of a method with keywords tests the values of the call.
+# The slot whose code such a call runs for one of these methods. The general code of a method with keywords tests the values of the call. When the braces in the name of the call give each type
+# parameter of the method, the call runs the exact code for these types, as a call with known types does.
 function find_call_code(program::Program, method::Int, call::Int)
     names = program.names
-    code = find_run_code(program, get_positional_slot(names, method))
-    if !has_keyword_part(names, call) || !is_general_code(names, code)
-        return find_run_code(program, method)
+    positional = get_positional_slot(names, method)
+    code = find_named_code(program, positional, call)
+    if code == 0
+        code = find_run_code(program, positional)
+        if !is_general_code(names, code)
+            return find_run_code(program, method)
+        end
+    end
+    if !has_keyword_part(names, call)
+        return code
     end
     return make_fitting_slot(program, code, call)
+end
+
+# The exact code of a method for the types in the braces of the name of a call, or 0 when they do not give each type parameter. `Wide{String}(items)` gives `T` of a method
+# `Wide{T}(items) where {T}`, also when only the run knows the type of `items`.
+function find_named_code(program::Program, method::Int, call::Int)
+    names = program.names
+    name = find_function_name(program, call)
+    if !has_braces(names, name) || names_unknown_type(names, name) || has_slot_start(names, method, NEW_SLOT_START) || !has_braces(names, find_function_name(program, method))
+        return 0
+    end
+    signature = ask_signature(program, method)
+    if length(signature.parameters) == 0
+        return 0
+    end
+    made = MethodSignature([signature.types[length(signature.types)]], signature.parameters)
+    found = find_parameter_types(program, [get_vector_type(names, name)], made, Int[], false)
+    if length(found) == 0 || has_number(found, 0)
+        return 0
+    end
+    code = make_exact_slot(names, method, found)
+    if has_refused_type(names, code)
+        return 0
+    end
+    return code
 end
 
 # The slot `new Row(Any, Any)`, with `Any` for each field: the second default constructor of Julia, which changes each value into the type of its field. A call can select it when a value can have

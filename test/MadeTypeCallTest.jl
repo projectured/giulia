@@ -230,6 +230,126 @@ const HELD_CALLS = ["$name(hide($value), hide($other))" for (index, name) in enu
     @test length(differences) < 10
 end
 
+# The braces of each call give the type parameters of the constructor, and only the run knows the type of the value. So the value of the call has the exact type that the call names, and
+# it can stand in a tuple with a written type. The value of `make_wrong` can not have its second field, so each call there throws, and `make_ordered` shows that `new` changes each value before it
+# computes the next one.
+const EXACT_VALUES = SHOWN_TYPES * """
+    struct Wide{T}
+        items::Vector{T}
+        Wide{T}(items) where {T} = new{T}(items)
+    end
+    struct Kept{T}
+        value::T
+        size::Int
+        Kept{T}(value::T; size = 1) where {T} = new{T}(value, size)
+    end
+    struct Two{T,S}
+        first::T
+        second::S
+        Two{T,S}(first::T) where {T,S} = new{T,S}(first, first)
+        Two{T,S}(values::Vector{T}) where {T,S} = new{T,S}(values[1], values[end])
+        Two{T,S}(first::T, second) where {T,S<:Union{Int,String}} = new{T,S}(first, second)
+    end
+    const NOTES = String[]
+    function add_note(value::T, text::String) where {T}
+        push!(NOTES, text)
+        return value
+    end
+    struct Ordered{T,S}
+        first::T
+        second::S
+        Ordered{T,S}(value::S) where {T,S} = new{T,S}(add_note(value, "first"), add_note(value, "second"))
+        Ordered{T,S}(value::T, other) where {T,S} = new{T,S}(add_note(value, "first"), add_note(value, "second"))
+    end
+    struct Open{T}
+        value::T
+        Open{T}(value::T, other::S) where {T,S} = new{T}(value)
+    end
+    function make_wide(value, other)
+        pair::Tuple{Symbol,Wide{Int}} = (:wide, Wide{Int}(value))
+        return string(pair[1], show_value(pair[2].items))
+    end
+    function make_wide_label(value, other)
+        pair::Tuple{Wide{Label},Int} = (Wide{Label}(value), 3)
+        return string(show_value(pair[1].items), pair[2])
+    end
+    function make_kept(value, other)
+        pair::Tuple{Kept{Int},Symbol} = (Kept{Int}(value), :kept)
+        return string(show_value(pair[1].value), pair[1].size, pair[2])
+    end
+    function make_kept_tuple(value, other)
+        pair::Tuple{Int,Kept{Tuple{Int,String}}} = (5, Kept{Tuple{Int,String}}(value; size = 2))
+        return string(pair[1], pair[2].value[1], pair[2].value[2], pair[2].size)
+    end
+    function make_kept_size(value, other)
+        pair::Tuple{Kept{String},Int} = (Kept{String}(value; size = other), 1)
+        return string(pair[1].value, pair[1].size, pair[2])
+    end
+    function make_two(value, other)
+        pair::Tuple{Two{Int,Int},Int} = (Two{Int,Int}(value), 1)
+        return string(pair[1].first, pair[1].second, pair[2])
+    end
+    function make_two_values(value, other)
+        pair::Tuple{Two{Float64,String},Int} = (Two{Float64,String}(value, other), 1)
+        return string(pair[1].first, pair[1].second, pair[2])
+    end
+    function make_wrong(value, other)
+        pair::Tuple{Two{Float64,String},Int} = (Two{Float64,String}(value), 1)
+        return string(pair[1].first, pair[1].second, pair[2])
+    end
+    function make_ordered(value, other)
+        empty!(NOTES)
+        try
+            push!(NOTES, string(Ordered{String,Float64}(value).second))
+        catch exception
+            push!(NOTES, exception isa MethodError ? "no method" : "another")
+        end
+        try
+            push!(NOTES, string(Ordered{Float64,String}(value, other).first))
+        catch exception
+            push!(NOTES, exception isa MethodError ? "no method" : "another")
+        end
+        text = ""
+        for note in NOTES
+            text = string(text, note, " ")
+        end
+        return text
+    end
+    function make_open(value, other)
+        return show_value(Open{Int}(value, other).value)
+    end
+    """
+const EXACT_PAIRS = [[(value, "1") for value in [MADE_VALUES; "(1, \"a\")"; "(\"a\", 1)"; "[1, 2]"; "[1.0]"; "Int[]"]]; ("\"a\"", "2.0"); ("\"a\"", "2.5"); ("2.5", "\"b\""); ("2.5", "1")]
+const EXACT_CALLS = ["$name(hide($value), hide($other))"
+                     for name in ("make_wide", "make_wide_label", "make_kept", "make_kept_tuple", "make_kept_size", "make_two", "make_two_values", "make_wrong", "make_ordered", "make_open") for (value, other) in EXACT_PAIRS]
+
+@testset "a constructor makes a value of the type in the braces of its call, also for a value whose type only the run knows" begin
+    @test filter(((_, text),) -> !contains(text, "Giulia does not change a value of `Vector{"), find_call_differences(EXACT_VALUES, EXACT_CALLS)) == []
+end
+
+# A constant with a written type of a tuple takes the value only when the type of each part is known.
+const EXACT_CONSTANTS = """
+    struct Wide{T}
+        items::Vector{T}
+        Wide{T}(items) where {T} = new{T}(items)
+    end
+    struct Sized{T}
+        items::Vector{T}
+        size::Int
+        Sized{T}(items; size = 1) where {T} = new{T}(items, size)
+    end
+    make_wide(items::AbstractVector{String}) = Wide{String}(items)
+    make_sized(items::AbstractVector{String}) = Sized{String}(items; size = 3)
+    const PAIRS::@NamedTuple{first::Tuple{Symbol,Wide{String}}} = (first = (:neutral, make_wide(["a"])),)
+    const SIZED::Tuple{Sized{String},Int} = (make_sized(["a", "b"]), 2)
+    show_pairs(text::String) = string(typeof(PAIRS.first[2]) === Wide{String}, length(PAIRS.first[2].items), SIZED[1].size, typeof(SIZED[1]) === Sized{String})
+    """
+
+@testset "the compiler knows the type in the braces of a call, also when only the run knows the type of a value" begin
+    @test find_errors(ask_about(EXACT_CONSTANTS)) == []
+    @test find_differences(compile_program(EXACT_CONSTANTS), EXACT_CONSTANTS, ["show_pairs" => "a"]) == []
+end
+
 @testset "the compiler finds the facts of each general code behind a way" begin
     @test find_missing_facts(OTHER_WAYS, OTHER_CALLS[1:7:end]) == []
     @test find_missing_facts(HELD_VALUES, HELD_CALLS[1:7:end]) == []
