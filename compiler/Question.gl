@@ -244,6 +244,7 @@ mutable struct Program
     order_marks::Vector{UInt8}               # for each question, 0 or its mark in the order of a write, such as `MARK_ANSWERED`
     order_seed::Int                          # 0, or a number that mixes the order of the work, for a test: no answer depends on this order
     skips_walks::Bool                        # for a test: a circle of questions starts its rounds without the walk, so the rounds find most of its questions late; no result type depends on this
+    limits::Vector{String}                   # for a test: a text about each circle that came to a bound (`report_limit!`)
     store::ProgramStore                      # where the rest of the program is, which no question asked for yet
 end
 
@@ -254,7 +255,7 @@ function make_program()
         push!(known_marks, "")
         push!(known_parts, 0)
     end
-    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], Bool[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, "", Int[], Int[], UInt8[], UInt8[], 0, false,
+    return Program(make_names(), make_text_table(), Int[], Int[], Question[], UInt8[], make_worker(), Int[], Int[], Int[], Int[], Bool[], Int[], 0, Int[], Int[], Int[], known_marks, known_parts, "", Int[], Int[], UInt8[], UInt8[], 0, false, String[],
                    make_program_store())
 end
 
@@ -907,9 +908,10 @@ end
 
 # Let each question of a group that still compares a record start its computation, and return whether there is one. Such a question waits for itself, so no record fits. The comparison named only
 # the first read without an answer, and the computation names each answer that it needs. These answers can bring more questions into the group, such as the other methods of a call after an edit. They
-# can also take questions out of it, so each other question of the group tries again too.
+# can also take questions out of it, so each other question of the group tries again too. Only the questions in the list of a circle that has its rounds wait for the end of these rounds.
 function compute_compared_questions!(program::Program, place::Int)
     worker = program.worker
+    solution = find_open_solution(worker, place)
     is_found = false
     for index in place:length(worker.open)
         open = worker.open[index]
@@ -921,9 +923,11 @@ function compute_compared_questions!(program::Program, place::Int)
     end
     if is_found
         for index in place:length(worker.open)
-            worker.open[index].has_news = true
-            if index > place
-                push!(worker.path, index)
+            if solution == 0 || !is_listed_question!(program, solution, worker.open[index].number)
+                worker.open[index].has_news = true
+                if index > place
+                    push!(worker.path, index)
+                end
             end
         end
     end
@@ -935,7 +939,6 @@ end
 function answer_circle!(program::Program, place::Int)
     worker = program.worker
     if compute_compared_questions!(program, place)
-        worker.open[place].solution = 0
         return
     end
     numbers = Int[]

@@ -1,5 +1,10 @@
 # The questions of a program in the store. `compiler/NoStore.gl` has the same functions for a program without one.
 
+# Write what a check says about a circle that came to a bound. The server puts it into its log at the end of the request (`finish_request`).
+function report_limit!(program::Program, text::String)
+    write_log(text)
+end
+
 # A state of a question in the store: its record and its answer.
 struct StoredState
     record::Int

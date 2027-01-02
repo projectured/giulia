@@ -180,6 +180,11 @@ function load_things!(bound::BoundProgram)
     return length(bound.things)
 end
 
+# Keep what a check says about a circle that came to a bound.
+function report_limit!(program::Program, text::String)
+    push!(program.limits, place_beside(program, text))
+end
+
 # The key of the last thing in a group, or "".
 function find_last_key(bound::BoundProgram, group::Int)
     last = ""

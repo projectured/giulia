@@ -116,10 +116,12 @@ end
 """
 Make random programs of one function with several methods, a call of it with values of open types, two helpers, and in each second program two constants. Ask for the errors of each program in a new one and after eight histories of one
 to five edits, with questions about some functions after each edit. Ask also in two new programs with other names of the types, and in a new one in another order, with or without the walk, which must have the
-same rows about its circles. Return how many programs were compared, how many of them have a circle, how many have a constant with a type in a circle, and how many have other errors, result types or rows.
+same rows about its circles. Return how many programs were compared, how many of them have a circle, how many have a constant with a type in a circle, how often a circle came to a
+bound (`report_limit!`), and how many programs have other errors, result types or rows.
 """
 function compare_circles(random, program_count)
-    circles = constants = different = 0
+    circles = constants = different = limits = 0
+    end_program!(program) = (limits += length(program.limits); free_program!(program))
     for index in 1:program_count
         has_constants = iseven(index)
         names = [sort!(shuffle(random, CIRCLE_RULES)[1:rand(random, 2:4)]); CIRCLE_HELPERS; has_constants ? CIRCLE_CONSTANTS : String[]]
@@ -130,10 +132,10 @@ function compare_circles(random, program_count)
         circles += has_solved_circle(program)
         constants += any(name -> has_solved_type(program, get_circle_slot(name)), filter(in(CIRCLE_CONSTANTS), names))
         expected_rows = list_circle_rows(program)
-        free_program!(program)
+        end_program!(program)
         program, asked = make_circle_program(make_text(texts), rand(random, 2:1_000_000)), shuffle(random, names)
         found, found_rows = find_circle_answers(program, asked), list_circle_rows(program)
-        free_program!(program)
+        end_program!(program)
         if found != expected || found_rows != expected_rows
             different += 1
             println("The program:\n", join(texts[name] for name in names), "\nThe questions: ", join(asked, ", "), "\nThe answers and the rows of the circles in the order of the names:\n", join(setdiff([expected; expected_rows], [found; found_rows]), '\n'),
@@ -144,7 +146,7 @@ function compare_circles(random, program_count)
             text = replace(make_text(texts), Regex("\\b($(join(CIRCLE_RULES, '|')))\\b") => name -> new_names[name])
             program = make_circle_program(text, rand(random, 1:1_000_000))
             found = find_circle_answers(program, [get(new_names, name, name) for name in names])
-            free_program!(program)
+            end_program!(program)
             if list_answer_kinds(found, Dict()) != list_answer_kinds(expected, new_names)
                 different += 1
                 println("The program:\n", join(texts[name] for name in names), "\nIts answers:\n", join(expected, '\n'), "\nThe new names: ", new_names, "\nThe answers with them:\n", join(found, '\n'), '\n')
@@ -169,7 +171,7 @@ function compare_circles(random, program_count)
             foreach(text -> edit_circle!(program, text), rand(random, Bool) ? [join(texts[name] for name in changed)] : [texts[name] for name in changed])
             asked = shuffle(random, names)
             found = find_circle_answers(program, asked)
-            free_program!(program)
+            end_program!(program)
             if found != expected
                 different += 1
                 println("The program:\n", join(texts[name] for name in names), "\n", join(steps), "The last edits: ", join(changed, ", "), "\nThe questions: ", join(asked, ", "),
@@ -178,7 +180,7 @@ function compare_circles(random, program_count)
             end
         end
     end
-    return (; programs = program_count, circles, constants, different)
+    return (; programs = program_count, circles, constants, limits, different)
 end
 
 "The methods and constants of `main` before the edits of its branches. They are in no circle."

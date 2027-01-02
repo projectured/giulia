@@ -671,6 +671,11 @@ function list_blocking_methods(program::Program, slot::Int)
         return definitions
     end
     definitions = Int[]
+    if is_circle_body!(program, slot)
+        # The list of a function in the same circle can have only a part of its obstacles yet. So the function stands for them.
+        push!(definitions, find_blocked_definition(program, slot))
+        return definitions
+    end
     visited = [slot]
     waiting = answer.obstacles
     while length(waiting) > 0
@@ -685,18 +690,23 @@ function list_blocking_methods(program::Program, slot::Int)
             add_numbers!(waiting, others)
             continue
         end
-        definition = find_made_definition(program, obstacle)
-        if definition == 0 || is_exact_slot(names, obstacle)
-            definition = obstacle
-        end
-        add_number!(definitions, definition)
+        add_number!(definitions, find_blocked_definition(program, obstacle))
     end
     return definitions
 end
 
+# The definition that an obstacle stands for, or the slot itself: an exact code can have an error that its definition does not have, and a method that the language makes has its obstacles in its own answer.
+function find_blocked_definition(program::Program, slot::Int)
+    definition = find_made_definition(program, slot)
+    if definition == 0 || is_exact_slot(program.names, slot)
+        return slot
+    end
+    return definition
+end
+
 # The obstacles of an obstacle that the language makes. Only such a method in a circle has another one of the circle as its obstacle, because the methods of a circle get their answers together.
 function list_waiting_obstacles(program::Program, slot::Int)
-    if !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !has_slot_start(program.names, slot, SPREAD_SLOT_START)
+    if !has_slot_start(program.names, slot, LANGUAGE_SLOT_START) && !has_slot_start(program.names, slot, SPREAD_SLOT_START) || is_circle_body!(program, slot)
         return Int[]
     end
     text = ask(program, ASK_BODY, slot)
