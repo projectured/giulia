@@ -8732,5 +8732,6 @@ No one of the two can have its result type before the other. So the compiler fin
 - **Rejected: only the last round in the store.** It is smaller, but a comparison with it accepts a type that no round can give any more: two functions that give each other an old type would keep it after the edit that took the reason away.
 - **Rejected: an error that asks for a written type,** the rule before. Julia needs no such type, so each package of Julia had to get one.
 - **A constant that needs itself stays an error.** The run needs its value before it has one.
-- **A local function that calls itself still needs a written result type.** Its type is a part of the check of the function around it, which has no rounds.
+- **A local function that calls itself follows the same rule in the passes of the check of the function around it.** In the first pass a call of its own name ends the path. Each later pass takes the result type of the pass
+  before, until no closure changes. After 30 passes with another type, the type is `Any`.
 - **Shown by:** the random programs of the comparison `circles`, which compare the errors and the types after a history of edits with those of a new program, in many orders.

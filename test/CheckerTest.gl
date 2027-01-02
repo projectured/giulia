@@ -386,12 +386,13 @@ function test_checker_gives_a_local_function_its_name_before_its_type()
                              "there is no variable or constant missing_size")]) == ""
 end
 
-# A local function that calls itself has a written result type. Its errors are at their lines in the method.
+# A local function that calls itself needs no written result type. Its errors are at their lines in the method.
 function test_checker_finds_the_errors_of_local_functions()
     return find_first_wrong_body(make_box_and_drop_text(), [
         make_body_valid_case("Int", "add(x) = k\nreturn add(1)"),
         make_body_valid_case("Int", make_step_function("::Int", "n - 1")),
-        make_body_error_case("Int", make_step_function("", "n - 1"), 4, "g calls itself and has no written result type"),
+        make_body_valid_case("Int", make_step_function("", "n - 1")),
+        make_body_error_case("Int", make_step_function("", "\"a\""), 4, "the value 1 of Closure {1, f(Int)} is Int, the value gives String"),
         make_body_error_case("Int", make_step_function("::Int", "\"a\""), 4, "the value 1 of Closure {1, f(Int)} is Int, the value gives String")]) == ""
 end
 

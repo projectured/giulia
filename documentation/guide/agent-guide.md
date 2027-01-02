@@ -132,7 +132,7 @@ The language is a subset of Julia, so some Julia code does not work. The error m
 - `get(tiles, key, nothing)` returns a `Tile` or `nothing`. If the variable should also take values of other types, write the default as a function: `tile = get(() -> nothing, tiles, key)` has the type `Any`.
 - Give every argument a type, even in closures: `(x::Int) -> x + 1`. An argument without a type has the type `Any`. `x + 1` then still works as in
   Julia, but the compiler cannot check it, so a wrong type is only found when a test runs.
-- A function can call itself without a written result type. A local function that calls itself needs one: `function count(x::Int)::Int`.
+- A function can call itself without a written result type, also a local function.
 - The top level can only contain structs, abstract types, primitive types, functions and constants. A constant may have a computed value, as in `const WHITE = make_color(255, 255, 255)`. The program computes it on first use. The value can never change, so `push!(NAMES, "a")` is an error if `NAMES` is a constant. Use `copy(NAMES)` to get an array you can change.
 - The following work as in Julia: tuples and `a, b = pair`, named tuples, keyword arguments and default values, `items::Int...` in a method and `f(items...)` in a call, abstract types, methods, closures, `try` … `catch` … `finally`, `throw` and
   `error`, and `1.5 + 1`.

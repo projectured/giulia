@@ -3972,7 +3972,6 @@ end
 | ``` `typeof` takes no keyword``` | a keyword in a call of a function of the language that takes no own method |
 | ``the call gives the keyword b two times`` | the same keyword two times in one call |
 | ``write the keywords of a call after its other values`` | a value after a keyword, as in `f(b = 1, a)` |
-| ``g calls itself and has no written result type`` | a local function that uses its own name, such as `g(n) = g(n - 1)` |
 | ``…; a closure can change it at each call, so copy it into another variable, …`` | a use of a shared variable of an open type, also behind a test with `isa` |
 | ``sleep is a function of the language, which is no value; …`` | a function of the language that needs a value of an exact type, in the place of a value |
 | `` `typeof` as a value takes no 2 values`` | `kind = typeof` and then `kind(item, other)` |

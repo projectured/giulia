@@ -773,6 +773,65 @@ const CLOSURE_TEXT = TEXT_FUNCTIONS * """
         walk(tree)
         return join_texts(names, " ")
     end
+    # Local functions without a written result type. The first one calls itself two times, and the other ones give another type, no value, and a tuple that grows.
+    function run_untyped_local(text::String)
+        base = ncodeunits(text)
+        function find_step_sum(value::Int)
+            value < 2 && return value + base
+            return find_step_sum(value - 1) + find_step_sum(value - 2)
+        end
+        function find_text_or_number(value::Int)
+            if value > 5
+                return find_text_or_number(value - 5)
+            elseif value == 3
+                return "three"
+            end
+            return value
+        end
+        function count_down(value::Int)
+            if value == 0
+                return
+            end
+            base = base + value
+            return count_down(value - 1)
+        end
+        find_depth(value) = value isa Tuple ? 1 + find_depth(value[1]) : 0
+        pack(value::Int) = value == 0 ? nothing : (pack(value - 1),)
+        return join_texts([tell(find_step_sum(7)), tell(find_text_or_number(13)), tell(find_text_or_number(14)), tell(count_down(4)), tell(base), tell(find_depth(pack(5)))], " ")
+    end
+    # Two local functions without a written result type that call each other, and one that gives itself to another function.
+    function run_untyped_circle(text::String)
+        base = ncodeunits(text)
+        is_even(value::Int) = value == 0 ? true : is_odd(value - 1)
+        is_odd(value::Int) = value == 0 ? false : is_even(value - 1)
+        function find_last(value::Int)
+            if value > 3
+                return value + base
+            end
+            return map_numbers(find_last, [value + 1, value + 2])
+        end
+        return join_texts([tell(is_even(6)), tell(is_even(7)), tell(is_odd(base)), tell(find_last(1))], " ")
+    end
+    # The walk over a tree without a written result type and with one.
+    function run_untyped_walk(text::String)
+        tree = Branch("a", [Branch(text, Branch[]), Branch("c", [Branch("d", Branch[])])])
+        names = String[]
+        function walk(branch::Branch)
+            push!(names, branch.name)
+            for part in branch.parts
+                walk(part)
+            end
+        end
+        function count_branches(branch::Branch)
+            count = 1
+            for part in branch.parts
+                count = count + count_branches(part)
+            end
+            return count
+        end
+        walk(tree)
+        return combine_texts([join_texts(names, " "), " ", tell(count_branches(tree))])
+    end
     # A shared variable has its value when the run ends with an error.
     function fail_shared(text::String)
         count = ncodeunits(text)

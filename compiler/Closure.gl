@@ -289,7 +289,7 @@ end
 # What a call of a closure of another method needs to know about it: its slot, the count of the values that a call must give, and the keywords without a default value.
 # The slot is 0 when its method gives no answer.
 function ask_closure(program::Program, type::Int)
-    closure = CheckedClosure(0, 0, 0, Int[], 0, make_function_layout(), false, Int[], StructStep[], "")
+    closure = CheckedClosure(0, 0, 0, Int[], 0, make_function_layout(), false, false, 0, Int[], StructStep[], "")
     text = ask(program, ASK_CLOSURE, type)
     if text != ""
         reader = TextReader(text, 1)
@@ -387,7 +387,9 @@ mutable struct CheckedClosure
     required_keywords::Vector{Int}           # the keywords without a default value
     result_type::Int                         # `NAME_NOTHING` for a closure without a value, and 0 when an error hides the type
     layout::Layout                           # the variables that it uses
-    is_open::Bool                            # the check of its block runs now, so only a written result type is known
+    is_open::Bool                            # the check of its block runs now, so its result type is the written one or that of the pass before
+    is_read_early::Bool                      # a call read the result type before the first check of the block was complete
+    growth_count::Int                        # how often another pass found another result type than the pass before
     called_slots::Vector{Int}                # the slots that the calls in its block have as their targets
     struct_steps::Vector{StructStep}         # the steps of its block that can break the condition of a struct
     text::String                             # its slot, result type and layout at the end of its last check, for the comparison of two passes
