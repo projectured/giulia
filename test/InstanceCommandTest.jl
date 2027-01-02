@@ -1,7 +1,7 @@
 # The commands of the instances in the server in the language: `start`, `evaluate`, `copy-instance`, `exchange-instances`, `update`, `forget`, `stop`
 # and `instances`.
 
-load_helpers("InstanceUse", "NewServerUse")
+load_helpers("InstanceUse", "NewServerUse", "InstanceClosureCases")
 
 const INSTANCE_COMMAND_PROGRAM = """
     mutable struct Table
@@ -1503,6 +1503,14 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             answer = ask_json(send, "update", "a")
             @test (answer["code"], answer["program"]) == (0, newest)
             @test ask_json(send, "evaluate", "a", "counter.compute(1)")["value"] == "51"
+        end
+    end
+
+    @testset "an update gives a closure only its own new code" begin
+        with_instance_server(; program = "function do_nothing()\n    return\nend") do send, server, folder
+            for (index, case) in enumerate(CLOSURE_CASES)
+                @test (case.title, run_closure_case(send, "case-$index", case)...) == (case.title, case.is_refused, case.answers)
+            end
         end
     end
 
