@@ -1093,6 +1093,7 @@ function describe_statement(statement)
         return head === :&& ? join_parts("if", describe_value(condition), block, "(block)") : join_parts("if", describe_value(condition), "(block)", block)
     end
     # `f.(x)` calls `f`, and `a .+ b` is only a value. Only the program says whether an index calls a method.
+    is_preserve(statement) && return describe_preserve(args, describe_statement)
     check(head in (:call, :do, :ref) || is_async(statement) || is_macro_call(statement) || head === :dotted && ends_with_action(statement))
     value = describe_value(statement)
     # A tuple that nobody uses is the value of `_`. In code for a macro, the call stays a call.
@@ -1138,6 +1139,16 @@ end
 "A form that starts a task: `@async value`, `@spawn value` or `Threads.@spawn value`."
 is_async(value) = Meta.isexpr(value, :macrocall) && (value.args[1] === Symbol("@async") || is_spawn(value.args[1]))
 is_spawn(name) = name === Symbol("@spawn") || name == Expr(:., :Threads, QuoteNode(Symbol("@spawn")))
+
+"The form `GC.@preserve a b value`."
+is_preserve(value) = Meta.isexpr(value, :macrocall) && value.args[1] == Expr(:., :GC, QuoteNode(Symbol("@preserve")))
+
+"A `GC.@preserve`: a block with its variables and its last part, which `describe_part` describes. Each part before the last one is a variable."
+function describe_preserve(args, describe_part)
+    variables = args[3:end-1]
+    check(length(args) > 2 && all(variable -> variable isa Symbol, variables) && !Meta.isexpr(args[end], (:parameters, :kw, :...)))
+    return join_parts("block", join_parts("GC.@preserve", map(describe_value, variables)...), describe_part(args[end]))
+end
 
 "The type `Base.Condition`, whose name in the language has the `Base.`."
 is_condition_type(value) = value == :(Base.Condition)
@@ -1255,7 +1266,7 @@ function ends_with_action(value)
     Meta.isexpr(value, (:&&, :||)) && return ends_with_action(value.args[2])
     Meta.isexpr(value, :call) && return !(value.args[1] in OPERATORS) || value.args[1] === :|> || any(is_list, value.args)
     Meta.isexpr(value, :dotted) && return ends_with_action(value.args[1])
-    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_macro_call(value) || is_label_or_goto(value)
+    return Meta.isexpr(value, (:(=), :return, :break, :continue, :do, :ref, :block, :if, :try, :let)) || is_async(value) || is_preserve(value) || is_macro_call(value) || is_label_or_goto(value)
 end
 
 "The functions of the language whose calls give no value."
@@ -1499,6 +1510,8 @@ function describe_value(value)
     elseif head === :macrocall && args[1] === Symbol("@isdefined")
         check(length(args) == 3 && args[3] isa Symbol)
         return join_parts("isdefined", describe_value(args[3]))
+    elseif is_preserve(value)
+        return describe_preserve(args, describe_last_statement)
     elseif is_async(value)
         # `@async value` holds the function `() -> value`. A `@spawn` can have a pool before its value.
         has_pool = is_spawn(args[1]) && length(args) == 4 && args[3] in map(QuoteNode, (:default, :interactive, :samepool))
@@ -2014,8 +2027,11 @@ function describe_last_statement(names, node; has_value = false)
     return describe_node(names, node; has_value)
 end
 
-"The value of a `?`. When it is a block, the tree of Julia has only this block."
-describe_choice(names, block, gives_value) = describe_path(names, only(block.children).kind == Compiler.NODE_BLOCK ? only(block.children) : block, gives_value)
+"The value of a `?`. When it is a block, the tree of Julia has only this block. A `GC.@preserve` is no such block."
+function describe_choice(names, block, gives_value)
+    value = only(block.children)
+    return describe_path(names, value.kind == Compiler.NODE_BLOCK && !Compiler.is_preserve_block(value) ? value : block, gives_value)
+end
 
 "A block whose last statement can give its value."
 function describe_path(names, block, gives_value)

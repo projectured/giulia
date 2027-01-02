@@ -589,6 +589,8 @@ function print_unmarked_statement!(printer::Printer, node::Node, rest::Int)
         end
     elseif node.kind == NODE_MACRO_CALL
         print_line_call!(printer, node, rest)
+    elseif is_preserve_block(node)
+        print_preserve!(printer, node, rest)
     elseif node.kind == NODE_ASSIGNMENT
         print_assignment!(printer, node, false, rest)
     elseif node.kind == NODE_GLOBAL
@@ -1377,7 +1379,7 @@ end
 # Whether the text of a value or of a part of a macro call ends with an `@async` or a mark without parentheses, which take what follows them.
 function ends_with_async(printer::Printer, node::Node)
     last = get_last_part(printer, node)
-    return last.kind == NODE_CALL && starts_task(last.name) || last.kind == NODE_MARK || last !== node && find_mark(printer, last) != ""
+    return last.kind == NODE_CALL && starts_task(last.name) || is_preserve_block(last) || last.kind == NODE_MARK || last !== node && find_mark(printer, last) != ""
 end
 
 # Whether the text of a part of a macro call ends with an operator as a value, as in `x = ==`. Behind a space, Julia reads the next part as the second value of this operator.
@@ -1426,6 +1428,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif is_enclosed && node.kind == NODE_MARK && node.children[1].kind != NODE_ASSIGNMENT
         print!(printer, find_mark(printer, node))
         print_parts!(printer, node.children[1], true, rest)
+    elseif is_preserve_block(node) && has_preserved_loop(node)
+        print_preserve_call!(printer, node, rest)
     elseif is_colon_value(node)
         if printer.is_colon_in_list
             print!(printer, ":")
@@ -1600,6 +1604,8 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
         print_call_values!(printer, values, 2, rest)
     elseif is_conditional(node)
         print_conditional!(printer, node, rest)
+    elseif is_preserve_block(node)
+        print_preserve!(printer, node, rest)
     elseif node.kind == NODE_BLOCK && node.name != 0
         print_statement_list!(printer, node, rest)
     elseif node.kind != NODE_NAME && is_code_only(node)
@@ -1835,6 +1841,38 @@ function print_joined_list!(printer::Printer, parts::Vector{Node}, has_type::Boo
         end
     end
     print!(printer, "]")
+end
+
+# Print `GC.@preserve items value`.
+function print_preserve!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "GC.@preserve ")
+    for variable in node.children[1].children
+        print_name!(printer, variable.name)
+        print!(printer, " ")
+    end
+    value = node.children[2]
+    if prints_own_mark(value)
+        print_simple_statement!(printer, value, rest)
+    else
+        print_value!(printer, value, false, rest)
+    end
+end
+
+# Whether the value of a `GC.@preserve` is a loop `for`, also one with a mark.
+function has_preserved_loop(node::Node)
+    value = node.children[2]
+    return value.kind == NODE_FOR || value.kind == NODE_MARK && value.children[1].kind == NODE_FOR
+end
+
+# Print `GC.@preserve(items, for … end)`. In parentheses, in a call and in an array, Julia reads no `for` behind a space.
+function print_preserve_call!(printer::Printer, node::Node, rest::Int)
+    print!(printer, "GC.@preserve(")
+    for variable in node.children[1].children
+        print_name!(printer, variable.name)
+        print!(printer, ", ")
+    end
+    print_value!(printer, node.children[2], node.children[2].kind == NODE_MARK, rest + 1)
+    print!(printer, ")")
 end
 
 # Print the closure that a task runs as `@async value`, or as `@async begin … end` with its block in lines of its own.
@@ -2571,13 +2609,13 @@ function starts_with_list(printer::Printer, node::Node)
         start = start.children[1]
     end
     return start.kind == NODE_TUPLE || start.kind == NODE_SPLAT_TUPLE && start.name == 0 || start.kind == NODE_NAMED_TUPLE && length(start.children) > 0 ||
-           start.kind == NODE_SPLAT_NAMED_TUPLE || start.kind == NODE_BLOCK && start.name != 0
+           start.kind == NODE_SPLAT_NAMED_TUPLE || start.kind == NODE_BLOCK && start.name != 0 && !is_preserve_block(start)
 end
 
 # Whether a value goes on after its first part, so that it is in parentheses beside an operator: an operation, `test ? value : other`, `x -> value`, `@async value` or
 # `@inbounds value`. An operator as a value is too.
 function takes_rest(node::Node)
-    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || node.kind == NODE_MARK || is_operator_value(node)
+    return is_operation(node) || is_conditional(node) || node.kind == NODE_CLOSURE || node.kind == NODE_CALL && starts_task(node.name) || is_preserve_block(node) || node.kind == NODE_MARK || is_operator_value(node)
 end
 
 # Whether a node is an operator as a value, such as the `+` of `reduce(+, items)`.
@@ -2590,7 +2628,7 @@ function can_have_suffix(node::Node)
     return node.kind == NODE_NAME && !is_operator_value(node) || node.kind == NODE_FIELD || node.kind == NODE_INDEX || node.kind == NODE_ARRAY || node.kind == NODE_EMPTY_ARRAY || node.kind == NODE_TUPLE ||
            node.kind == NODE_NAMED_TUPLE || node.kind == NODE_SPLAT_NAMED_TUPLE || node.kind == NODE_SPLAT_TUPLE || node.kind == NODE_LIST_CALL || node.kind == NODE_LIST_RULE || node.kind == NODE_PARAMETERS ||
            node.kind == NODE_C_CALL || node.kind == NODE_VALUE_CALL || node.kind == NODE_INVOKE || node.kind == NODE_MACRO_CALL || node.kind == NODE_CALL && !takes_rest(node) && !stands_before_value(node) ||
-           node.kind == NODE_BLOCK && node.name != 0 || node.kind == NODE_KEPT
+           node.kind == NODE_BLOCK && node.name != 0 && !is_preserve_block(node) || node.kind == NODE_KEPT
 end
 
 # Whether a value of an operation is in parentheses. The operators of bits always need them beside another operator, because

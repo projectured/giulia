@@ -834,6 +834,11 @@ function takes_value(node::Node, index::Int)
     return kind != NODE_BLOCK && kind != NODE_TRY && kind != NODE_LET && kind != NODE_CLOSURE && kind != NODE_FUNCTION && kind != NODE_LIST_RULE && kind != NODE_QUOTE && kind != NODE_MACRO_CALL && kind != NODE_CONSTANT
 end
 
+# Whether a node is a `GC.@preserve items value`. Its first child is the call of `GC.@preserve` with the variables, and the second one is the value: a `begin` block, a statement or a value.
+function is_preserve_block(node::Node)
+    return node.kind == NODE_BLOCK && node.name == NAME_PRESERVE
+end
+
 # Whether a node is an assignment in parentheses, as in `(name = value)`, or a local function in them.
 function is_enclosed_assignment(node::Node)
     return node.kind == NODE_BLOCK && node.name == NAME_ASSIGN
@@ -894,7 +899,7 @@ end
 # Whether a language call gives no value, so that it is only a statement.
 function gives_no_value(node::Node)
     name = node.name
-    return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_STOP_AT_MISSING_FORM || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC ||
+    return node.kind == NODE_CALL && (name == NAME_PUSH || name == NAME_ERROR || name == NAME_STOP_AT_MISSING_FORM || name == NAME_FIX_ADDRESS || name == NAME_FREE_ADDRESS || name == NAME_GC || name == NAME_PRESERVE ||
                                       name == NAME_THROW || name == NAME_RETHROW || name == NAME_UNSAFE_STORE || name == NAME_DROP || name == NAME_SHOW || name == NAME_SHOWERROR ||
                                       name == NAME_SEARCH_ARENA || name == NAME_SET_SEARCH_LIMIT || is_print_name(name))
 end

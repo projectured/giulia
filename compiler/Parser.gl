@@ -69,6 +69,7 @@ const NAMELESS_RESULT = "Julia gives a function without a name no result type; w
 const PRODUCT_FORM = "write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x`"
 const ASYNC_IN_INDEX = "a task with a block can not stand in an index, because `begin` is the first index there; give the task to a variable first"
 const ASYNC_FORM = "write a task as `@async value` or as `@async begin … end`, with one value or one block"
+const PRESERVE_FORM = "write `GC.@preserve` with the names of variables and then one value or one block, as in `GC.@preserve items f(pointer(items))`"
 const LOCK_FORM = "`@lock` is not in the language yet; write `lock(name) do`, with the statements of the `@lock` in its block"
 const SYNC_FORM = "`@sync` is not in the language yet; keep the tasks in an array, and write `wait(task)` for each one"
 const SPAWN_FORM = "write a task as `Threads.@spawn value` or as `Threads.@spawn begin … end`, with one value or one block; the pool before it is `:default`, `:interactive` or `:samepool`"
@@ -1012,13 +1013,15 @@ end
 
 # Whether a node is a `begin` block or a `let`. As the last value of a function, its value needs a `return`.
 function is_block_of_lines(node::Node)::Bool
-    return node.kind == NODE_LET || node.kind == NODE_BLOCK && node.name == 0
+    return node.kind == NODE_LET || node.kind == NODE_BLOCK && node.name == 0 || is_preserve_block(node) && is_block_of_lines(node.children[2])
 end
 
 # Whether an expression is only a statement: it stands where a value can stand, and gives none.
 function is_statement(node::Node)::Bool
     if is_conditional(node)
         return is_statement(node.children[2].children[1]) && is_statement(node.children[3].children[1])
+    elseif is_preserve_block(node)
+        return node.children[2].kind != NODE_ASSIGNMENT && is_statement(node.children[2])
     end
     return node.kind == NODE_ASSIGNMENT || is_jump(node) || node.kind == NODE_LABEL || node.kind == NODE_IF ||
            node.kind == NODE_FOR || node.kind == NODE_WHILE || node.kind == NODE_TRY || gives_no_value(node)
@@ -3252,6 +3255,8 @@ function parse_field!(parser::Parser, start::Token, object::Node)::Node
             return finish_other(parser, start, DOTTED_CALL_FORM)
         end
         return finish_dotted_call(parser, start, call)
+    elseif is_sign(token, NAME_AT) && is_preserve_start(parser, object)
+        return parse_preserve!(parser, start)
     elseif is_sign(token, NAME_AT)
         # `Threads.@spawn value`
         call = parse_macro_call!(parser)
@@ -3694,6 +3699,67 @@ function parse_task!(parser::Parser)::Node
     return finish_node(parser, start, NODE_CALL, task_name, children)
 end
 
+# Whether the `@` here starts the name of `GC.@preserve`. `object` is what stands before the `.`.
+function is_preserve_start(parser::Parser, object::Node)
+    name = parser.tokens[parser.place + 1]
+    return object.kind == NODE_NAME && get_text(parser.names, object.name) == "GC" && name.kind == TOKEN_NAME && name.first == parser.tokens[parser.place].last + 1 &&
+           get_text(parser.names, name.name) == "preserve"
+end
+
+# A `GC.@preserve`, from its `@` on. `start` is the `GC`. As in Julia, each part of the line but the last one is a variable, and the value behind them goes on to the end of its line.
+function parse_preserve!(parser::Parser, start::Token)::Node
+    take_token!(parser)
+    name = take_token!(parser)
+    next = parser.tokens[parser.place]
+    variables = Node[]
+    if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        variables = parse_arguments!(parser)
+        if length(variables) == 0
+            return finish_other(parser, start, PRESERVE_FORM)
+        end
+        value = pop!(variables)
+    elseif next.first == name.last + 1
+        skip_statement!(parser)
+        return finish_other(parser, start, PRESERVE_FORM)
+    else
+        while has_preserved_name(parser)
+            token = take_token!(parser)
+            push!(variables, Node(NODE_NAME, token.name, Node[], token.first, token.last, token.line, 0, 0, 0))
+        end
+        value = parse_macro_value!(parser)
+        parser.async_end = parser.place
+    end
+    for variable in variables
+        if variable.kind != NODE_NAME
+            return finish_other(parser, start, PRESERVE_FORM)
+        end
+    end
+    if value.kind == NODE_OTHER
+        return value
+    elseif value.kind == NODE_NONE || value.kind == NODE_KEYWORD || value.kind == NODE_SPLAT
+        return finish_other(parser, start, PRESERVE_FORM)
+    end
+    last = name.last
+    if length(variables) > 0
+        last = variables[length(variables)].last
+    end
+    call = Node(NODE_CALL, NAME_PRESERVE, variables, start.first, last, start.line, 0, 0, 0)
+    return finish_node(parser, start, NODE_BLOCK, NAME_PRESERVE, [call, make_block_statement(parser.text, value)])
+end
+
+# Whether the next token is a name with one more value behind it in the line. As in a list, a space stands between the two, and a sign can start the value, as in `GC.@preserve items -count`.
+function has_preserved_name(parser::Parser)
+    name = parser.tokens[parser.place]
+    next = parser.tokens[parser.place + 1]
+    if name.kind != TOKEN_NAME || next.first == name.last + 1
+        return false
+    end
+    parser.place = parser.place + 1
+    has_value = next.kind == TOKEN_SIGN && is_next_value_sign(parser) || has_other_value(parser, false)
+    parser.place = parser.place - 1
+    return has_value
+end
+
 # The symbol before the value of a macro, or a `NODE_NONE`: the order of an `@atomic`, or the pool of threads of a `@spawn`. Without one more value in the line, the symbol is the value itself.
 function parse_macro_symbol!(parser::Parser, is_order::Bool)::Node
     place = parser.place
@@ -3868,7 +3934,11 @@ function parse_parentheses!(parser::Parser)::Node
         if is_rule
             if parser.async_end == parser.place
                 # Julia reads the `for` of `(@async f(x) for x in items)` as a part of the task, but not in a call.
-                parts[last] = finish_other(parser, part_start, ASYNC_FORM)
+                form = ASYNC_FORM
+                if is_preserve_block(parts[last])
+                    form = PRESERVE_FORM
+                end
+                parts[last] = finish_other(parser, part_start, form)
             else
                 parts[last] = parse_generator!(parser, part_start, parts[last])
             end

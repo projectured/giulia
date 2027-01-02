@@ -85,6 +85,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/trigonometry.gl](../../../library/library/trigonometry.gl) | `sin`, `cos`, `atan`, `sind`, `cosd`, `tand`, `rad2deg`, `deg2rad` | [a `Float64` or an `Int`](#the-angles) |
 | | `atan(y, x)`, `hypot(x, y)` | two values of the type `Float64` or `Int` |
 | [library/type.gl](../../../library/library/type.gl) | `typemax`, `typemin` | the type of a number, `Bool` or `Char`. `typemax(Char)` has each bit set, as in Julia, so it is no character. |
+| | `sizeof(type)` | also the type of an address, and a struct or a tuple that can not change and has only numbers, addresses and such values in it: the bytes that C has for it |
 | | `bitcast` | a type and a value of an exact type with the same size: the bits of the value in this type, as `reinterpret`. Julia does not export it, so write `Base.bitcast` there. |
 | | `zero` | a number, or the type of one |
 | | `one` | a number, a text, or the type of one. A text gives the empty text. |
@@ -222,6 +223,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `keys`, `values`, `merge`, `merge!`, `filter`, `filter!` | a dictionary, or two of them; `merge` also takes one or more tuples with names |
 | | `get!(Type, dictionary, key)` | the type of the value that comes into the dictionary when the key has none |
 | | `delete(tuple, name)` | a tuple with names: a new one without this name, or an equal one when it does not have the name. Julia has it as `Base.delete` |
+| [library/pointer.gl](../../../library/library/pointer.gl) | `pointer(items)`, `pointer(items, index)`, `pointer(matrix)` | [the address of an array](../compiler/language.md#the-address-of-an-array) or of one of its elements, whose type C has too; `pointer(items, index)` needs `library/type.gl` |
 | [library/reference.gl](../../../library/library/reference.gl) | `Ref(value)`, `Ref{T}(value)`, `Ref{T}()`, `reference[]`, `reference[] = value` | an object that holds one value, also [for a call of C](#ref) |
 | | `number[]` | each number, which is [a value with one place](#a-value-without-a-place) |
 | [library/log.gl](../../../library/library/log.gl) | `log_message`, `with_logger`, `global_logger`, `current_logger`, `make_log_place` | [a line of the log](#the-log), and the logger that takes it. Julia has `@info` and `@warn` in the place of `log_message`. |
@@ -231,7 +233,8 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | [library/clock.gl](../../../library/library/clock.gl) | `strftime`, `TmStruct` | [the time of the machine as a text](#the-time-as-a-text), from the seconds of `time()` or from a `TmStruct`. Julia has them in the module `Base.Libc`. |
 | [library/date.gl](../../../library/library/date.gl) | `Date`, `DateTime` | [a day and a moment](#days-and-moments), from numbers, from a text, or from one of each other. Julia has the names of this group in the package `Dates`. |
 | | `Year`, `Month`, `Week`, `Day`, `Hour`, `Minute`, `Second`, `Millisecond` | a period, such as `Month(3)`. `time + period`, `period + time` and `time - period` move a day or a moment, and `time - time` is a period. |
-| | `format(time, text)` | a day or a moment as a text, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
+| | `DateFormat(text)` | [the form of a text](#days-and-moments) with a day or a moment, such as `DateFormat("yyyy-mm-dd")`, for many texts |
+| | `format(time, form)` | a day or a moment as a text. The form is a text or a `DateFormat`, with the codes `y`, `Y`, `m`, `u`, `d`, `H`, `M`, `S` and `s` |
 | | `year`, `month`, `day`, `yearmonthday`, `dayofweek`, `firstdayofweek`, `hour`, `minute`, `second`, `millisecond` | a part of a day or a moment; the last four only for a `DateTime` |
 | | `value`, `days`, `UTD`, `UTM`, `totaldays`, `isleapyear`, `daysinmonth` | the number of a day or a moment, and the time of such a number; the last three take numbers |
 | | `now()`, `now(UTC)`, `unix2datetime`, `datetime2unix` | the time of the machine, and the seconds since the start of the year 1970 |
@@ -738,12 +741,14 @@ count of days from the last day before the year 1, and a `DateTime` is the count
 
 - **A period that ends on a day that does not exist** ends on the last day of the month: `Date(2026, 1, 31) + Month(1)` is `Date("2026-02-28")`.
 - **`format` and the read of a text have nine codes.** The codes `U`, `e`, `E`, `I`, `p` and `n` of Julia are an error that names the codes that are there. So no such letter goes into a text as it is. The names of the months are English. The code `y` writes only the last digits of the year, and it keeps the sign of a negative one: the year -4 is `-0004` with `yyyy`, as in Julia since 1.14.0-rc2.
+- **A form for many texts is a `DateFormat`:** `form = DateFormat("yyyy-mm-dd")`, and then `Date(text, form)`, `DateTime(text, form)` and `format(time, form)`. The program reads the text of the form one time. In Julia, the type has two parameters, as in
+  `DateFormat{S,T}`. Here it has none, so write `DateFormat` as the type of an argument or of a field. Two forms with the same text are equal, as in Julia, but not the same object (`===`).
 - **A `Date` with the code of an hour** is an `ArgumentError`. Julia throws a `MethodError` there.
 - **Two periods with different units compare as counts,** as in Julia: `Week(1) == Day(7)` is `true`. A count of years or months and one of days have no order, so `Month(1) < Day(31)` is an `ArgumentError`, and `==` gives `true` for them only when both counts are 0. Julia throws a `MethodError` for the order.
 - **A period that is too long for a comparison** is an `OverflowError`, as `Week(typemax(Int)) == Day(1)`. Julia throws an `InexactError`.
 - **The print of an array of days, moments or periods shows the type,** as `Date[Date("2026-11-24")]` and `Hour[Hour(3)]`. Julia leaves the type out before the bracket.
 - **`now()` depends on the clock and on the time zone of the machine,** so a kept test must declare `outside_effect` to call it.
-- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `DateFormat` and `dateformat"…"`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
+- **What is missing:** the types `Time`, `Timestamp` and `CompoundPeriod`, the periods `Quarter`, `Microsecond` and `Nanosecond`, `dateformat"…"`, the language of a `DateFormat`, `today`, the arithmetic of two periods, ranges of days, the functions that round a time, a period or a time that is made from other periods, such as `Day(Week(1))` and `Date(Year(2026), Month(1))`, `typemin` and `typemax` of a time,
   and the other functions that find a day, such as `lastdayofmonth`.
 - **`format` and `value` are common names.** A program with functions of these names for its own types calls its own ones, and the ones of the library stay beside them.
 

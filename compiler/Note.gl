@@ -448,6 +448,12 @@ end
 function get_loop_form(reader::NoteReader, loop::Node)
     form = ""
     first = find_code_start(reader, loop)
+    if loop.first > 0 && peek_byte(reader.text, loop.first) == 64
+        # `@inbounds(for item in items … end)`
+        while get_byte(reader.text, first) == 40
+            first = find_next_code(reader, first + 1)
+        end
+    end
     if !has_loop_word(reader.text, first) && !is_list_loop(loop)
         form = ","
     end
@@ -610,6 +616,8 @@ end
 function is_statement_behind_arrow(value::Node)::Bool
     if value.kind == NODE_MARK
         return is_statement_behind_arrow(value.children[1])
+    elseif is_preserve_block(value)
+        return is_guard(value.children[2]) || is_statement_behind_arrow(value.children[2])
     end
     return has_own_lines(value) || is_enclosed_assignment(value) || is_conditional(value) && is_statement(value) || gives_no_value(value) || is_guard_without_value(value)
 end
