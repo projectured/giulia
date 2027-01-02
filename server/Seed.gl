@@ -254,12 +254,12 @@ function make_seed_blocks(program::Program, reached::Vector{Int}, signatures::Ve
     blocks = Vector{UInt8}[]
     for index in 1:length(image.numbers)
         slot = find_value(slots, image.numbers[index])
-        push!(text_hashes, compute_text_sha256(make_code_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)))
+        push!(text_hashes, compute_seed_text_hash(make_code_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)))
         push!(offsets, image.offsets[index])
         push!(blocks, read_stored_block(store, file, image.stored_places[index]))
     end
     for index in 1:length(signatures)
-        push!(text_hashes, compute_text_sha256(ask(program, ASK_CALLER, get_number!(program.names, signatures[index]))))
+        push!(text_hashes, compute_seed_text_hash(ask(program, ASK_CALLER, get_number!(program.names, signatures[index]))))
         push!(offsets, image.callers[index])
         push!(blocks, read_stored_block(store, file, image.stored_places[length(image.numbers) + index]))
     end

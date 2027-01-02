@@ -22,7 +22,8 @@ function check_clone(folder)
         @test code == 0
         @test contains(answer, "\"functions\": ")
         @test read_seed_files(written_seed) == read_seed_files(joinpath(store, "server"))
-        # A seed of this source: the compiler of the clone gives the same text for LLVM for each function, also when the machine code came from the seed.
+        # A seed of this source: the compiler of the clone gives the same text for LLVM for each function, also when the machine code came from the seed and
+        # when this system has another library of C.
         git_seed = joinpath(ROOT_FOLDER, "seed")
         @test read_seed_version(git_seed).major == SEED_LLVM
         use = match(r"^The seed gave (\d+) of (\d+) blocks of machine code\. LLVM (\S+) made the seed(?:, and LLVM (\S+) compiled the other blocks)?\.\n$", read(joinpath(clone, "errors"), String))
@@ -30,7 +31,7 @@ function check_clone(folder)
         if read_seed_program(git_seed) == read_seed_program(written_seed)
             @test read_texts_hash(written_seed) == read_texts_hash(git_seed)
             # With the version of LLVM that made the seed, LLVM compiles nothing.
-            @test use[1] == use[2] || use[3] != use[4]
+            use[4] in (nothing, use[3]) && @test use[1] == use[2]
         end
     end
     @test fault == ""

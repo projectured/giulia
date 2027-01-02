@@ -7,11 +7,13 @@ load_helpers("CloneUse")
 
 # A small server whose start writes a file into its store. The text for LLVM of `write_mark` has the check of its condition only above the safety level 0.
 const MARK_OF_LLVM, MARK_OF_SEED = "from-llvm", "from-seed"
-const MARKED_SERVER = """
+make_marked_server(library) = """
     const LIBC = "libc.so.6"
+    const NUMBERS = "$library"
 
     function write_mark(count::Int)
         requires(count > 0)
+        ccall((:give_number, NUMBERS), Int32, ())
         ccall((:system, LIBC), Int32, (Ptr{UInt8},), "echo > $MARK_OF_LLVM")
         ccall((:write, LIBC), Int, (Int32, Ptr{UInt8}, Int), Int32(1), "The server is ready.\\n", 21)
         return count
@@ -26,6 +28,13 @@ const MARKED_SERVER = """
         return state
     end
     """
+
+"Compile a C library whose function gives a number, in the place of the one that is there."
+function write_number_library(library, number)
+    write("$library.c", "int give_number(void) { return $number; }\n")
+    run(`cc -shared -fPIC -o $library.new $library.c`)
+    mv("$library.new", library; force = true)
+end
 
 "Start the server of a clone on a new store. Return the files of the code that the store got, the mark that the code wrote, and what the start says about the seed."
 function start_clone(clone, settings...)
@@ -87,7 +96,9 @@ end
 
 @testset "a clone takes the block of a function from the seed only when nothing that makes the block differs" begin
     mktempdir() do folder
-        clone = make_small_clone(joinpath(folder, "clone"), MARKED_SERVER)
+        library = joinpath(folder, "libnumbers.so")
+        write_number_library(library, 1)
+        clone = make_small_clone(joinpath(folder, "clone"), make_marked_server(library))
         blocks = joinpath(clone, "seed", SEED_BLOCKS_FILE)
         made, marks, line = start_clone(clone)
         @test (marks, line) == ([MARK_OF_LLVM], "")
@@ -129,6 +140,14 @@ end
             @test gives_no_mark(line)
             @test first(seed) != first(made)
             @test with_changed_file(() -> start_clone(clone, settings), bytes -> UInt8[], blocks) == (seed, marks, "")
+        end
+        # The text for LLVM of a C function has the version of its library. Each system has another library of C than the one that wrote the seed.
+        @testset "another version of a C library" begin
+            write_number_library(library, 2)
+            other, marks, line = start_clone(clone)
+            @test marks == [MARK_OF_SEED]
+            @test contains(line, r"^The seed gave ([1-9]\d*) of \1 blocks of machine code\. LLVM \d+\.\d+\.\d+ made the seed\.\n$")
+            @test other == [[mark_code(first(made))]; made[2:end]]
         end
         @testset "another version of LLVM" begin
             path = find_other_llvm()
