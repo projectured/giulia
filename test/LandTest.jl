@@ -1,7 +1,6 @@
-# The command that lands a branch, `.github/land.sh`, the command that only tests one, `.github/test-branch.sh`, the jobs of an entry in the workflow, the start of the night run, `.github/start-night.sh`, its jobs, the known causes of its differences, its record of the tests of Julia, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
+# The command that lands a branch, `.github/land.sh`, the command that only tests one, `.github/test-branch.sh`, the jobs of an entry in the workflow, the choice of their works, `.github/choose-works.jl`, the start of the night run, `.github/start-night.sh`, its jobs, the known causes of its differences, its record of the tests of Julia, and the check of each day, `check-test-files.sh`. A repository in a folder stands for GitHub, and a
 # program `gh` gives the results. An entry has no result while the file `held` names a file of its branch. An entry with a file `red` did not pass, and each
-# other one is green. The number of a run is its commit. The file `faulty` names the files of the branches whose runs have a red job before their end, and
-# `stopped` the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
+# other one is green. The number of a run is its commit. The file `stopped` names the runs that a command stopped, which GitHub refuses when there is a file `refused`. The command of a branch in the file `cut-off` gets no answer. For the check, a program `julia` gives the text of the file `answer`.
 
 load_helpers("KnownDifferences")
 
@@ -13,6 +12,7 @@ end
 
 const LAND_COMMAND, CHECK_COMMAND = joinpath(dirname(@__DIR__), ".github", "land.sh"), joinpath(@__DIR__, "check-test-files.sh")
 const TEST_COMMAND = joinpath(dirname(@__DIR__), ".github", "test-branch.sh")
+include(joinpath(@__DIR__, "TestFiles.jl"))
 const SHARE_COMMAND = joinpath(dirname(@__DIR__), ".github", "share-work.jl")
 const NIGHT_COMMAND = joinpath(dirname(@__DIR__), ".github", "start-night.sh")
 const PROGRAM_OF_RESULTS = raw"""
@@ -24,7 +24,6 @@ const PROGRAM_OF_RESULTS = raw"""
       "run cancel "*) echo "$3 $GH_TOKEN" >> stopped; [ ! -e refused ]; exit ;;
       "repo view "*) echo owner; exit 0 ;;
       "auth token -u "*) echo "login-of-$4"; exit 0 ;;
-      "api "*/runs/*/jobs*) commit=${2#*/runs/}; git -C github ls-tree --name-only "${commit%%/*}^2" | grep -qxFf faulty && echo true; exit 0 ;;
       *) echo "the page of the run"; exit 0 ;;
     esac
     tr '\0' '\n' < /proc/$PPID/cmdline | grep -qxFf cut-off && exit 1
@@ -46,8 +45,7 @@ const PROGRAM_OF_COUNTS = raw"""
 
 """
 Call a function with a folder that has the repository `github` and a clone `work` with some branches, and with functions for the clone. A branch adds a file
-with its name. `hold` names the files of the branches whose entries have no result, `add_red_job` those of the branches whose runs have a red job, and `cut_off` the branches whose commands get no
-answer of GitHub.
+with its name. `hold` names the files of the branches whose entries have no result, and `cut_off` the branches whose commands get no answer of GitHub.
 """
 with_queue(action, branches...) = mktempdir() do folder
     settings = ["PATH" => "$folder:$(ENV["PATH"])", "TRIED_FOLDER" => folder, "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_SYSTEM" => "/dev/null",
@@ -64,10 +62,8 @@ with_queue(action, branches...) = mktempdir() do folder
     run_git("push", "-q", "origin", "main")
     foreach(branch -> add_branch(branch, branch), branches)
     hold(files...) = write(joinpath(folder, "held"), join(files .* "\n"))
-    add_red_job(files...) = write(joinpath(folder, "faulty"), join(files .* "\n"))
     cut_off(branches...) = write(joinpath(folder, "cut-off"), join(branches .* "\n"))
     hold()
-    add_red_job()
     cut_off()
     start_command(command) = open(pipeline(ignorestatus(addenv(Cmd(command; dir = work), settings...)); stderr = joinpath(folder, "errors")))
     start(arguments...) = start_command(`$LAND_COMMAND --pause 0.05 $(collect(arguments))`)
@@ -75,7 +71,7 @@ with_queue(action, branches...) = mktempdir() do folder
     finish_with_errors(process) = (result = finish(process); (; result.code, text = result.text * read(joinpath(folder, "errors"), String)))
     land(arguments...) = finish_with_errors(start(arguments...))
     test_branch(arguments...) = finish_with_errors(start_command(`$TEST_COMMAND $(collect(arguments))`))
-    action((; folder, run_git, add_branch, hold, add_red_job, cut_off, start, land, test_branch, check_files))
+    action((; folder, run_git, add_branch, hold, cut_off, start, land, test_branch, check_files))
 end
 
 "Wait for the end of a command. Return its exit code, and what it printed after the lines that the test read."
@@ -155,20 +151,23 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
         end
     end
 
-    @testset "a red job ends the command and the run of its entry before the end of the run" begin
-        with_queue("facts", "faulty", "tasks") do (; folder, run_git, hold, add_red_job, start)
-            hold("facts", "faulty", "tasks")
-            facts, faulty, tasks = map(branch -> (process = start(branch); readline(process); process), ["facts", "faulty", "tasks"])
-            runs = map(branch -> first(split(run_git("ls-remote", "origin", "refs/heads/queue/*-$branch"))), ["faulty", "tasks"])
-            add_red_job("faulty")
+    @testset "a red run goes to its end, and the run of an entry behind it stops" begin
+        with_queue("facts", "red", "tasks") do (; folder, run_git, hold, start)
+            hold("facts", "red", "tasks")
+            facts, red, tasks = map(branch -> (process = start(branch); readline(process); process), ["facts", "red", "tasks"])
+            run_of_tasks = first(split(run_git("ls-remote", "origin", "refs/heads/queue/*-tasks")))
+            count_looks() = countlines(joinpath(folder, "looks"))
+            # The command looks at the run until its end, so the answer has all faults.
+            looks = count_looks()
+            @test timedwait(() -> count_looks() >= looks + 9, 30.0; pollint = 0.02) == :ok && process_running(red)
             touch(joinpath(folder, "refused"))
+            hold("facts", "tasks")
             # The entry before it has no result, so its fault can be there.
-            (; code, text) = finish(faulty)
-            @test code == 1 && startswith(text, "the tests of queue/5-faulty did not pass\nqueue/3-facts before it has no result yet. ") &&
-                  endswith(text, "the page of the run\nGitHub did not stop the run $(first(runs)), so its jobs that work now go on to their end\n")
-            @test contains(readline(tasks), "GitHub did not stop the run $(last(runs))") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
+            (; code, text) = finish(red)
+            @test code == 1 && text == "the tests of queue/5-red did not pass\nqueue/3-facts before it has no result yet. When it does not pass, the fault can be there: then start this command again\nthe page of the run\n"
+            @test contains(readline(tasks), "GitHub did not stop the run $run_of_tasks") && contains(readline(tasks), "so tasks enters again") && contains(readline(tasks), "is entry 2 of the queue")
             # The stop of a run has the login of the owner of the repository.
-            @test readlines(joinpath(folder, "stopped")) == runs .* " login-of-owner" && read_state(run_git).files == ["start"]
+            @test readlines(joinpath(folder, "stopped")) == ["$run_of_tasks login-of-owner"] && read_state(run_git).files == ["start"]
             hold()
             @test finish(facts).code == finish(tasks).code == 0 && read_state(run_git) == (; files = ["facts", "start", "tasks"], entries = [])
         end
@@ -295,56 +294,169 @@ read_state(run_git) = (; files = split(run_git("ls-tree", "--name-only", "origin
     end
 end
 
-"The groups of jobs of some works at GitHub, each job with its works. `runs` has the lines of the last runs with the seconds of their works, the oldest run first."
-share_work(works, runs = String[]; messages = devnull) = mktempdir() do folder
+"The lines that share some works between jobs at GitHub. `runs` has the results of the last runs, the oldest run first. A line has a work and its seconds, and can have other words between them."
+run_share_command(works, runs = String[]; messages = devnull) = mktempdir() do folder
     foreach((number, lines) -> write(joinpath(folder, "$(number + 8).tsv"), lines), eachindex(runs), runs)
-    lines = readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = messages))
-    return NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in lines)
+    return readlines(pipeline(`$(Base.julia_cmd()) --startup-file=no $SHARE_COMMAND $folder $works`; stderr = messages))
 end
 
-@testset "a red job ends the other jobs of its group in an entry, and not in a run that only tests a branch" begin
-    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
-    groups = [found[1] for found in eachmatch(r"^      matrix:\n        work: \$\{\{ fromJSON\(needs\.documents\.outputs\.(\w+)\) \}\}$"m, workflow)]
+"The groups of jobs of some works, each job with its works."
+share_work(arguments...; options...) = NamedTuple(Symbol(first(split(line, '='))) => [split(found[1]) for found in eachmatch(r"\"([^\"]*)\"", line)] for line in run_share_command(arguments...; options...)[1:3])
+
+"The names of the test files in each part of them."
+share_files(arguments...) = split.(split(chopprefix(run_share_command(arguments...)[4], "files="), ';'))
+
+const WORKFLOW = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
+
+"Write a step of the workflow and some programs into a folder that has the tests and the comparisons. Return a function that runs the step there."
+function prepare_step(folder, name; programs...)
+    foreach(part -> symlink(joinpath(dirname(@__DIR__), part), joinpath(folder, part)), ("comparison", "test"))
+    step = match(Regex("^        name: $name\\n(?:        .*\\n)*?        run: \\|\\n((?:          .*\\n)+)", "m"), replace(WORKFLOW, r"^      - "m => "        "))[1]
+    write(joinpath(folder, "step"), replace(step, r"^          "m => ""))
+    foreach(((program, text),) -> (write(joinpath(folder, string(program)), text); chmod(joinpath(folder, string(program)), 0o755)), pairs(programs))
+    # GitHub starts a step with these options.
+    return (environment...) -> success(addenv(Cmd(`bash --noprofile --norc -eo pipefail step`; dir = folder), "PATH" => "$folder:$(ENV["PATH"])", environment...))
+end
+
+@testset "a red job ends no other job of its group" begin
+    groups = [found[1] for found in eachmatch(r"^      matrix:\n        work: \$\{\{ fromJSON\(needs\.documents\.outputs\.(\w+)\) \}\}$"m, WORKFLOW)]
     @test groups == ["early", "first", "second"]
-    @test [found[1] for found in eachmatch(r"^      fail-fast: (.*)$"m, workflow)] == fill("\${{ !startsWith(github.ref, 'refs/heads/queue/test-') }}", length(groups))
+    @test [found[1] for found in eachmatch(r"^      fail-fast: (.*)$"m, WORKFLOW)] == fill("false", length(groups))
 end
 
-@testset "a red work ends its job in $name: $(length(works)) of 3 works run" for (name, works) in ("queue/3-facts" => ["test-files", "proof"], "main" => ["test-files", "proof"], "queue/test-facts" => ["test-files", "proof", "language"])
-    folder = dirname(@__DIR__)
-    step = match(r"^        name: The tests\n        shell: bash\n        run: \|\n((?:          .*\n)+)"m, read(joinpath(folder, ".github", "workflows", "tests.yml"), String))[1]
+@testset "a red work ends no other work of its job, and only a green one has a result" begin
     mktempdir() do job
-        symlink(joinpath(folder, "comparison"), joinpath(job, "comparison"))
-        write(joinpath(job, "step"), replace(step, r"^          "m => ""))
-        # The program stands for Julia. It names its work, and the work in the file `red` does not pass.
-        write(joinpath(job, "julia"), "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
-        chmod(joinpath(job, "julia"), 0o755)
-        environment = ("PATH" => "$job:$(ENV["PATH"])", "GITHUB_REF" => "refs/heads/$name", "WORK" => "test-files:2/11 proof:1/2 language")
-        # GitHub starts a step with these options.
-        run_step(red) = (write(joinpath(job, "red"), red); success(addenv(Cmd(`bash --noprofile --norc -eo pipefail step`; dir = job), environment...)))
-        commands = ["--project test/runtests.jl --part 2/11 --limit 360", "--project test/run-comparisons.jl proof --part 1/2 --limit 600", "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
-        @test !run_step(" proof ") && readlines(joinpath(job, "tests.txt")) == commands[eachindex(works)]
-        foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "times.tsv"))
-        @test run_step("nothing") && readlines(joinpath(job, "tests.txt")) == commands && first.(split.(readlines(joinpath(job, "times.tsv")), '\t')) == ["test-files", "proof", "language"]
+        # The program stands for Julia. It names its work, and the work in the file `red` does not pass. The program of the test files writes the results itself.
+        run_step = prepare_step(job, "The tests"; julia = "#!/bin/bash\necho \"\$*\"\n! grep -q -- \"\$(cat red)\" <<< \"\$*\"\n")
+        environment = ("WORK" => "test-files:2/3 proof:1/2 language", "FILES" => "QueryTest;StoreTest adversarial/ShownValues;ShowTest")
+        run_with(red, environment...) = (foreach(file -> rm(joinpath(job, file); force = true), ("tests.txt", "results.tsv")); write(joinpath(job, "red"), red); run_step(environment...))
+        read_words(file) = first.(split.(readlines(joinpath(job, file)), '\t'))
+        commands = ["--project test/runtests.jl StoreTest adversarial/ShownValues --limit 360 --results results.tsv", "--project test/run-comparisons.jl proof --part 1/2 --limit 600",
+                    "--project=comparison comparison/compare.jl language --land --time 600 --processes 3"]
+        @test !run_with(" proof ", environment...) && readlines(joinpath(job, "tests.txt")) == commands && read_words("results.tsv") == ["language"]
+        @test run_with("nothing", environment...) && readlines(joinpath(job, "tests.txt")) == commands
+        @test startswith.(readlines(joinpath(job, "results.tsv")), ["proof\t1/2\t", "language\t1/1\t"]) == [true, true]
+        @test run_with("nothing", "WORK" => "test-files", "FILES" => "StoreTest") && readlines(joinpath(job, "tests.txt")) == ["--project test/runtests.jl StoreTest --limit 360 --results results.tsv"]
     end
 end
 
-@testset "the random comparisons start after a red test file only in a run that only tests a branch" begin
-    workflow = read(joinpath(dirname(@__DIR__), ".github", "workflows", "tests.yml"), String)
-    condition = match(r"^  second:\n    needs: \[documents, build, first\]\n    if: \$\{\{ (.*) \}\}$"m, workflow)[1]
+@testset "the random comparisons start after the test files, also when one of these is red" begin
+    condition = match(r"^  second:\n    needs: \[documents, build, first\]\n    if: \$\{\{ (.*) \}\}$"m, WORKFLOW)[1]
     # The condition reads as Julia with other quotes.
-    starts = eval(:((ref, first, build, second, is_cancelled) -> begin
+    starts = eval(:((first, build, second, is_cancelled) -> begin
         cancelled() = is_cancelled
-        startsWith(text, start) = startswith(text, start)
-        github = (; ref = "refs/heads/$ref")
         needs = (; first = (; result = first), build = (; result = build), documents = (; outputs = (; second)))
         $(Meta.parse(replace(condition, '\'' => '"')))
     end))
-    does_start(ref, first; build = "success", second = "[\"proof\"]", is_cancelled = false) = @invokelatest starts(ref, first, build, second, is_cancelled)
-    names = ["main", "queue/3-facts", "queue/test-facts"]
-    @test all(name -> does_start(name, "success") && does_start(name, "skipped"), names)
-    @test filter(name -> does_start(name, "failure"), names) == filter(name -> does_start(name, "cancelled"), names) == ["queue/test-facts"]
-    @test !does_start("queue/test-facts", "failure"; build = "failure")
-    @test !any(name -> does_start(name, "success"; second = "[]") || does_start(name, "success"; second = "") || does_start(name, "success"; is_cancelled = true), names)
+    does_start(first; build = "success", second = "[\"proof\"]", is_cancelled = false) = @invokelatest starts(first, build, second, is_cancelled)
+    @test all(does_start, ["success", "skipped", "failure", "cancelled"]) && !does_start("failure"; build = "failure") && does_start("success"; build = "failure")
+    @test !any([does_start("success"; second = "[]"), does_start("success"; second = ""), does_start("success"; is_cancelled = true)])
+end
+
+"The functions of the command that chooses the works of a run."
+module ChosenWorks
+    include(joinpath(dirname(@__DIR__), ".github", "choose-works.jl"))
+end
+
+@testset "a work runs again only when a file that it uses changed" begin
+    files = ChosenWorks.read_files(dirname(@__DIR__))
+    keys_before = ChosenWorks.compute_keys(files)
+    test_files, random_kinds = Set(keys(ChosenWorks.list_test_files(files))), Set(keys(ChosenWorks.list_random_kinds(files)))
+    command_kinds = setdiff(keys(keys_before), test_files, random_kinds)
+    @test length(test_files) > 350 && length(random_kinds) > 50 && length(command_kinds) >= 10
+    "The works that run after a change of some files. A file that is not there is a new one."
+    function find_started(paths...)
+        keys_after = ChosenWorks.compute_keys(merge(files, Dict(path => get(files, path, "") * "\n" for path in paths)))
+        return Set(work for (work, key) in keys_after if key != get(keys_before, work, ""))
+    end
+    # A change of Giulia or of the machine runs all works. This file uses each file that it names, so the name of a new file is in parts here.
+    @testset "$path" for path in ("compiler/Query.gl", "server/Store.gl", "library/library/text.gl", "runtime/Call.c", "src/Edit.jl", "example/README.md", "Project.toml", ".github/workflows/tests.yml", "test/Workers.jl", "test/" * "new" * ".txt")
+        @test find_started(path) == Set(keys(keys_before))
+    end
+    @test find_started("documentation/guide/testing-guide.md") == find_started("plan/new.md", "README.md") == union(command_kinds, ["DocumentationTest", "GuideTest", "LandTest"])
+    # `WorkersTest` starts this command too.
+    @test find_started("test/run-comparisons.jl") == union(random_kinds, ["LandTest", "WorkersTest"])
+    @test find_started(".github/land.sh") == Set(["LandTest"])
+    @test find_started("test/" * "Newest" * "Test.jl") == Set(["Newest" * "Test"])
+    @test issubset(["StoreTest"], find_started("test/StoreTest.jl")) && length(find_started("test/StoreTest.jl")) < 10
+    @test issubset(["proof", "programs", "agents", "collect"], find_started("test/SystemComparison.jl")) && !("numbers" in find_started("test/SystemComparison.jl"))
+    # The lists of the files name the tests in Giulia, and the programs of the tests read these lists.
+    started = find_started("test/QueryTest.gl")
+    @test issubset(["ServerStoreProgramTest", "ServerProgramTest"], started) && isdisjoint(started, union(command_kinds, ["BinderTest", "StoreFormTest"])) && length(started) < 40
+    @test issubset(command_kinds, find_started("comparison/Definition.jl")) && isdisjoint(find_started("comparison/Definition.jl"), random_kinds)
+    @test find_started("test/Setup.jl") ⊇ test_files
+end
+
+@testset "a land takes all results of a green run with the same files" begin
+    with_queue() do (; folder, run_git, test_branch, land)
+        work, results = joinpath(folder, "work"), mkpath(joinpath(folder, "results"))
+        texts = ("compiler/Query.gl" => "", "test/runtests.jl" => "include(\"TestFiles.jl\")", "test/TestFiles.jl" => "", "test/StoreTest.jl" => "load_helpers(\"StoreUse\")", "test/StoreUse.jl" => "",
+                 "test/PlainTest.jl" => "", "test/SystemComparison.jl" => "", "test/run-comparisons.jl" => "    \"proof\" => (; helper = \"SystemComparison\"),\n", "comparison/compare.jl" => "    names = (; file = 1),\n",
+                 ".github/choose-works.jl" => read(joinpath(dirname(@__DIR__), ".github", "choose-works.jl"), String))
+        write_files(texts...) = foreach(((path, text),) -> write(joinpath(mkpath(dirname(joinpath(work, path))), basename(path)), text), texts)
+        commit_files(branch, texts...) = (run_git("checkout", "-q", "-B", branch, "main"); write_files(texts...); run_git("add", "-A"); run_git("commit", "-q", "-m", branch); run_git("checkout", "-q", "main"))
+        commit_files("files", texts...)
+        @test land("files").code == 0
+        "The output of the command for a commit, and the lines of its works."
+        function choose(commit)
+            run_git("checkout", "-q", "--detach", commit)
+            command = `$(Base.julia_cmd()) --startup-file=no $(joinpath(work, ".github", "choose-works.jl")) $results $(joinpath(folder, "works.tsv")) test-files proof names`
+            output = readlines(pipeline(command; stderr = joinpath(folder, "errors")))
+            run_git("checkout", "-q", "main")
+            return output, split.(readlines(joinpath(folder, "works.tsv")), '\t')
+        end
+        "Keep the results of a run as the job `green` does, without some red works."
+        add_run(number, works, red...) = write(joinpath(results, "$number.tsv"), join("$work\t$key\t$(isempty(run) ? number : run)\t2.5\n" for (work, key, run) in works if !(work in red)))
+
+        commit_files("facts", "compiler/Query.gl" => "new")
+        @test test_branch("facts").code == 0
+        tested = first(split(only(read_state(run_git).entries)))
+        output, works = choose(tested)
+        @test output == ["PlainTest StoreTest proof names"] && sort(first.(works)) == ["PlainTest", "StoreTest", "names", "proof"]
+        add_run(7, works)
+        @test land("facts").code == 0 && run_git("rev-parse", "origin/main") != tested
+        @test first(choose("origin/main")) == [""]
+        @test endswith(read(joinpath(folder, "errors"), String), "\n- the run 7: PlainTest, StoreTest, proof, names\n")
+
+        # After a red run, the red works run again, and those that use a file of the repair.
+        commit_files("tasks", "compiler/Query.gl" => "newer")
+        add_run(8, last(choose("tasks")), "proof")
+        @test first(choose("tasks")) == ["proof"]
+        commit_files("repair", "compiler/Query.gl" => "newer", "test/StoreUse.jl" => "1")
+        output, works = choose("repair")
+        @test output == ["StoreTest proof"]
+        # The next run takes the results of the run before this one too, because each run keeps them.
+        add_run(9, works, "proof")
+        rm(joinpath(results, "8.tsv"))
+        @test first(choose("repair")) == ["proof"] && contains(read(joinpath(folder, "errors"), String), "- the run 8: PlainTest, names\n- the run 9: StoreTest\n")
+        # A change of Giulia runs all works, and a file without results gives none.
+        commit_files("other", "compiler/Query.gl" => "other")
+        write(joinpath(results, "10.tsv"), "no answer\n")
+        @test first(choose("other")) == ["PlainTest StoreTest proof names"]
+    end
+end
+
+@testset "the last job keeps each green work and names each other one with its command" begin
+    mktempdir() do job
+        run_step = prepare_step(job, "The results of the works")
+        add_part(name, file, lines...) = write(joinpath(mkpath(joinpath(job, "parts", name)), file), join(lines .* "\n"))
+        environment = ("GITHUB_RUN_ID" => "12", "GITHUB_STEP_SUMMARY" => joinpath(job, "summary"))
+        add_part("works", "works.tsv", "StoreTest\tk1\t\t", "QueryTest\tk2\t11\t9.5", "proof\tk3\t\t", "merges\tk4\t\t", "language\tk5\t\t", "adversarial/ShownValues\tk6\t\t")
+        add_part("results of job first 0", "results.tsv", "StoreTest\t1/1\t3.5", "proof\t1/2\t100")
+        add_part("results of job first 1", "results.tsv", "merges\t2/3\t50", "merges\t1/3\t50")
+        add_part("results of job second 0", "results.tsv", "proof\t2/2\t120")
+        @test !run_step(environment...)
+        @test readlines(joinpath(job, "results.tsv")) == ["StoreTest\tk1\t12\t3.5", "QueryTest\tk2\t11\t9.5", "proof\tk3\t12\t220"]
+        @test [line for line in eachline(joinpath(job, "summary")) if startswith(line, "repeat: ")] ==
+              "repeat: julia --project" .* [" test/run-comparisons.jl merges", "=comparison comparison/compare.jl language --land", " test/runtests.jl adversarial/ShownValues"]
+        add_part("results of job early 0", "results.tsv", "merges\t3/3\t50", "language\t1/1\t40", "adversarial/ShownValues\t1/1\t2")
+        foreach(file -> rm(joinpath(job, file)), ("red.txt", "summary"))
+        @test run_step(environment...) && length(readlines(joinpath(job, "results.tsv"))) == 6 && !isfile(joinpath(job, "summary"))
+        # A run without a work, for example after a change of a document only, keeps nothing.
+        foreach(path -> rm(path; recursive = true), (joinpath(job, "parts"), joinpath(job, "results.tsv")))
+        add_part("works", "works.tsv")
+        @test run_step(environment...) && !isfile(joinpath(job, "results.tsv"))
+    end
 end
 
 @testset "the jobs of an entry make each round of its comparisons one time" begin
@@ -354,18 +466,19 @@ end
     # The workflow finds the command of a kind by its name.
     @test length(random_kinds) > 30 && length(command_kinds) >= 8 && allunique(["test-files"; random_kinds; command_kinds])
     # With rounds until a time, each run tests other seeds, and an entry can fail for a fault that it did not make.
-    @test contains(read(joinpath(folder, ".github", "workflows", "tests.yml"), String), " comparison/compare.jl \"\$kind\" --land ")
+    @test contains(WORKFLOW, " comparison/compare.jl \"\$kind\" --land ")
 
-    works = ["test-files"; random_kinds; command_kinds]
-    seconds = Dict(work => 10 + 37 * place % 300 for (place, work) in enumerate(works))
-    seconds["test-files"], seconds[first(command_kinds)] = 3000, 900
-    times = join("$work\t$count\n" for (work, count) in seconds)
-    groups = share_work(works, [times])
+    works, kinds = [TEST_FILES; random_kinds; command_kinds], [random_kinds; command_kinds]
+    seconds = Dict(work => 10 + 37 * place % 300 for (place, work) in enumerate(["test-files"; kinds]))
+    # A machine does 3.7 seconds of the test files in each second.
+    seconds["test-files"], seconds[first(command_kinds)] = 2950, 900
+    write_times(factor = 1) = join([["$name\t$(factor * 3.7 * seconds["test-files"] / length(TEST_FILES))\n" for name in TEST_FILES]; ["$work\tkey\t7\t$(factor * seconds[work])\n" for work in kinds]])
+    groups = share_work(works, [write_times()])
     jobs = reduce(vcat, groups)
     # A kind of the commands has no parts. The parts of each other work are all there, one time.
     get_work(part) = first(split(part, ':'))
     parts = sort!(reduce(vcat, jobs))
-    for work in works
+    for work in ["test-files"; kinds]
         found = [part for part in parts if get_work(part) == work]
         @test found == [work] || !(work in command_kinds) && sort(found) == sort(["$work:$part/$(length(found))" for part in eachindex(found)])
     end
@@ -380,21 +493,41 @@ end
     # Two rounds are the most, also when their jobs become too long. Then a warning comes.
     for (seconds_of_all, has_warning) in ((0.98 * 36 * 520, false), (1.02 * 36 * 520, true), (2 * 36 * 520, true))
         messages, factor = IOBuffer(), seconds_of_all / sum(values(seconds))
-        @test sum(length, share_work(works, [join("$work\t$(round(Int, factor * count))\n" for (work, count) in seconds)]; messages)) == 36
+        @test sum(length, share_work(works, [write_times(factor)]; messages)) == 36
         @test startswith(String(take!(messages)), "::warning::the tests need ") == has_warning
     end
 
     # A short entry has all jobs at the same time. A new work counts 100 s, a job has 300 s, and there are never more jobs than works.
     @test share_work(["new", "newer"]) == (; early = [], first = [["new", "newer"]], second = []) && share_work(String[]) == (; early = [], first = [], second = [])
-    @test share_work(["proof", "test-files", "language"], ["proof\t100\ntest-files\t200\nlanguage\t9000\n"]) == (; early = [["language"]], first = [["test-files", "proof"]], second = [])
+    @test share_work(["proof", "StoreTest", "language"], ["proof\t100\nStoreTest\t740\nlanguage\t9000\n"]) == (; early = [["language"]], first = [["test-files", "proof"]], second = [])
     @test sort(only.(share_work(["new"], ["new\t2400\n"]).first)) == sort(["new:$part/8" for part in 1:8])
     @test length(share_work(["new", "proof"], ["proof\t301\n"]).first) == 2
     # When GitHub gives no times of the last runs, the file in the repository still has a time of each long work, so no job is longer than 10 minutes.
-    @test sum(length, share_work(works)) == 36 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(["test-files"]).first) >= 8
+    @test sum(length, share_work(works)) == 36 && share_work(works, ["proof\t301\n"]) != share_work(works) && length(share_work(TEST_FILES).first) >= 8
     # The middle one of the last five times counts, so the two slow machines and the old time change nothing.
     @test share_work(["proof"], ["proof\t$count\n" for count in (9000, 9000, 290, 280, 9000, 270, 9000)]).first == [["proof"]]
     # Together the parts have the seeds of the whole comparison.
     @test all(sort!(reduce(vcat, [select_part(1000:999+count, "$part/$parts") for part in 1:parts])) == 1000:999+count for parts in 1:4, count in (4, 8, 24, 200))
+end
+
+@testset "the parts of the test files need about the same seconds" begin
+    # These are the seconds of a run of `main`. There, each part had 20 or 21 files by their count, and the part with the prepared store had 31: it needed 756 s, and the next one 540 s.
+    lines = split.(eachline(joinpath(dirname(@__DIR__), ".github", "times.tsv")), '\t')
+    seconds = Dict(words[1] => parse(Int, words[2]) for words in lines if length(words) == 2)
+    for (names, count) in ((TEST_FILES, 18), (TEST_FILES[1:3:end], 7), (filter(uses_prepared_store, TEST_FILES), 2), (["ServerTest"], 1))
+        parts = share_files(names)
+        @test length(parts) == count && sort(reduce(vcat, parts)) == sort(names)
+        # A machine makes the prepared store in the time of 200 s of files.
+        sums = [sum(name -> get(seconds, name, 100), part) + 200 * any(uses_prepared_store, part) for part in parts]
+        @test maximum(sums) <= 1.15 * sum(sums) / count
+        @test sum(any(uses_prepared_store, part) for part in parts) <= 2
+        # Two files that can use 5,000 MB each do not run at the same time.
+        count == 18 && @test maximum(part -> length(intersect(part, keys(MEMORY_OF_FILES))), parts) == 1
+    end
+    # A few files with the prepared store are in one part, and another file stands between two of them. Without a work that is a test file, there is no part.
+    first_file, second_file = filter(uses_prepared_store, TEST_FILES)[1:2]
+    times = join("$name\t$count\n" for (name, count) in (first_file => 100, second_file => 100, "NamesTest" => 910, "PrinterTest" => 900))
+    @test share_files([first_file, second_file, "NamesTest", "PrinterTest"], [times]) == [[first_file, "PrinterTest", second_file], ["NamesTest"]] && share_files(["proof"]) == [[]]
 end
 
 @testset "a day has one night run" begin
