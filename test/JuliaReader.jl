@@ -593,7 +593,9 @@ function describe_definition(expression; has_values = false, is_macro = false)
         check(name !== :precompile || is_macro)
         function_name = is_value_method ? "::" : describe_function_name(name)
         arguments = join_parts(called..., map(describe_argument, positional)..., map(describe_keyword_argument, keywords)...)
-        block = head === :function && !has_values ? describe_block(args[2]) : describe_value_block(args[2])
+        # In code, a method without `function` has the description of one with it, because nothing finds the mark there.
+        is_marked = has_values || head !== :function && !(IS_IN_CODE[] && length(get_parts(args[2])) == 1)
+        block = is_marked ? describe_value_block(args[2]) : head === :function ? describe_block(args[2]) : join_parts("block", join_parts("return", describe_closure_block(args[2])))
         return join_parts("function", function_name, arguments, result_type === nothing ? "-" : describe_type(result_type), block, braces..., inside..., describe_type_parameters(parameters)...)
     elseif head === :macro
         return describe_macro(args)
