@@ -41,14 +41,14 @@ struct KeptItems{T} <: AbstractVector{T}
     items::Vector{T}
 end
 
-Base.size(kept::KeptItems) = (length(kept.items),)
+size(kept::KeptItems) = (length(kept.items),)
 Base.getindex(kept::KeptItems, place::Int) = kept.items[place]
 
 struct Places <: AbstractVector{Int}
     count::Int
 end
 
-Base.size(places::Places) = (places.count,)
+size(places::Places) = (places.count,)
 Base.getindex(places::Places, place::Int) = 1000 * place
 
 # The count and the bytes of a write into a buffer, into an own output and into a context, with a known and with an open type.
@@ -118,13 +118,13 @@ const READ_TEXTS = ["", "a", "one\ntwo\nthree", "héllo\r\nwörld x yes\r\n\n en
                      ("'a', \"b\"", "\"a\", 1, 'c'", "Int32(3), \"abc\", Int32(2), [1.0f0, 2.0f0]", "UInt8(1), UInt8(2), UInt8(3), UInt8(4)", "1.5, :a, true, \"x\", 'y', UInt8[1], SubString(\"abc\", 2, 3)")])
     append!(bodies, ["list = ByteList(UInt8[])\n count = write(list, 'a', \"bc\", 1)\n return string(count, list.bytes)"])
     append!(bodies, write_body.(["name_exception(() -> write(IOBuffer(), $list))" for list in ("[\"a\"]", "Any[1]", "Any[]", "KeptItems(Any[1])", "Union{Int,Nothing}[1]", "[:a]")]))
-    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush\n") == []
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush, size\n") == []
 end
 
 @testset "a `flush` of each output gives what it gives in stock Julia" begin
     bodies = write_body.(["flush(IOBuffer())", "flush_any(IOBuffer(\"abc\"))", "flush(ByteList(UInt8[]))", "flush_any(ByteList(UInt8[]))", "flush(CountedOutput(4))", "flush_any(CountedOutput(4))"])
     push!(bodies, "io = IOBuffer()\n write(io, \"abc\")\n flush(io)\n return string(position(io), bytesavailable(io), String(take!(io)))")
-    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush\n") == []
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT, bodies; julia_head = "import Base: flush, size\n") == []
     # Only the language knows the output inside. Julia calls `flush` of this output.
     program = compile_program(BUFFER_LIBRARY * "\n" * BUFFER_TEXT * write_runs(write_body.(["name_exception(() -> $name(IOContext(IOBuffer(), :limit => true)))" for name in ("flush", "flush_any")])))
     @test [result.text for result in run_calls(program, ["run_1" => "", "run_2" => ""])] == fill("`flush` can not reach the output inside an `IOContext`; call it with this output", 2)
@@ -145,5 +145,5 @@ end
                                  "write_twice(\"abcdef\", 'é')", "write_twice(\"\", \"ab\")", "read_after_print(1.5)", "read_after_print(\"a\\nb\")", "read_after_print([1, 2])"]))
     append!(bodies, ["io = IOBuffer(\"abc\")\n first = take!(io)\n push!(first, UInt8(1))\n return string(first, read(io, String), take!(io))",
                      "io = IOBuffer(\"ab\")\n read(io, UInt8)\n try\n  read(io, Int32)\n catch exception\n  return string(typeof(exception), position(io))\n end\n return \"\""])
-    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT * readers, bodies; julia_head = "import Base: flush\n") == []
+    @test compare_bodies(BUFFER_LIBRARY, BUFFER_TEXT * readers, bodies; julia_head = "import Base: flush, size\n") == []
 end
