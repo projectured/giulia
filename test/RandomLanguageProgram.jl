@@ -927,9 +927,17 @@ The text of the arguments and the keywords of a function, with a new default val
 keyword to the variables, because a later default value and the body can use them.
 """
 function make_arguments_text(generator, callee, variables)
-    arguments, keyword_texts, defaults = String[], String[], String[]
+    arguments, keyword_texts, defaults, open_defaults = String[], String[], String[], String[]
     # The compiler knows an earlier argument or keyword with the type of its default value, so it refuses `steps[1]` in a default value when `steps::Tuple = ()`.
-    make_default_value(type) = make_value(generator, filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables), type, 2)
+    # It also refuses a default value of an open type before a default value that names its argument and reads a field, so such a later value gets another text without these arguments.
+    function make_default_value(type)
+        known = filter(((name, type),) -> !(name in defaults && is_open_tuple(type)), variables)
+        value = make_value(generator, known, type, 2)
+        names_open = any(name -> occursin(Regex("\\b$name\\b"), value), open_defaults)
+        names_open && occursin(r"\.x\d|\bget(field|property)\(", value) || return value
+        return make_value(generator, filter(((name, _),) -> !(name in open_defaults), known), type, 2)
+    end
+    is_open_default(text) = occursin(r"\bas_\w+\(| \? |&&|\|\|", text)
     make_default(type) = " = $(open_placed_value(generator, type, make_default_value))"
     for (place, type) in enumerate(callee.argument_types)
         has_default = place > length(callee.argument_types) - callee.default_count
@@ -938,12 +946,14 @@ function make_arguments_text(generator, callee, variables)
         push!(arguments, "$(write_typed_name(generator, "a$place", type))$default")
         variables["a$place"] = type
         has_default && push!(defaults, "a$place")
+        is_open_default(default) && push!(open_defaults, "a$place")
     end
     for keyword in callee.keywords
         default = keyword.has_default ? make_default(keyword.type) : ""
         push!(keyword_texts, "$(keyword.name)::$(keyword.type)$default")
         variables[keyword.name] = keyword.type
         keyword.has_default && push!(defaults, keyword.name)
+        is_open_default(default) && push!(open_defaults, keyword.name)
     end
     return join(arguments, ", ") * (isempty(callee.keywords) ? "" : "; " * join(keyword_texts, ", "))
 end
