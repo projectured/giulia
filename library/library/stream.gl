@@ -402,6 +402,19 @@ function move_bytes!₇₀₄₉(bytes::Vector{UInt8}, stream::IOStream, count::
     return nothing
 end
 
+function bytesavailable₈₄₃₀(stream::IOStream)::Int
+    return length(stream.part) - stream.next + 1
+end
+
+# The rest of the part of the file that the stream has, or else the next part.
+function readavailable₈₄₃₁(stream::IOStream)::Vector{UInt8}
+    bytes = UInt8[]
+    if has_byte!(stream)
+        move_bytes!(bytes, stream, bytesavailable(stream))
+    end
+    return bytes
+end
+
 function read₆₈₃₈(stream::T)::Vector{UInt8} where {T<:ReadableStream}
     bytes = UInt8[]
     move_bytes!(bytes, stream, MORE_THAN_ALL)
@@ -584,6 +597,10 @@ function bytesavailable₈₄₃₀(stream::IOBuffer)::Int
         return 0
     end
     return length(stream.data) - stream.place + 1
+end
+
+function readavailable₈₄₃₁(stream::IOBuffer)::Vector{UInt8}
+    return read(stream)
 end
 
 function peek₇₀₄₈(stream::IOBuffer)::UInt8

@@ -694,7 +694,7 @@ function merge₇₁₅₇(first::A, other::B) where {A<:NamedTuple, B<:NamedTup
     return (; first..., other...)
 end
 
-# The names and the values of a list of pairs, as in Julia.
+# The names and the values of a list of pairs, such as a dictionary or a generator.
 function merge₇₁₅₇(first::NamedTuple, pairs)::NamedTuple
     return (; first..., pairs...)
 end

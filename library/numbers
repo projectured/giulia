@@ -688,6 +688,7 @@ write(IO, 8896) nzx16vnqgx
 write(IO, Any, Any, Vararg{Any}) y8jpx97g8d
 write(IO, Bool) gl8srz8k4o
 write(IO, Char) fvzedtsv42
+write(IO, IO) sakf8zoc5b
 write(IO, Symbol) vjgtcc2l96
 write(IO, Union{Float32,Float64,Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}) wdlctf9rnl
 write(IO, Union{Vector{Float32},Vector{Float64},Vector{Int16},Vector{Int32},Vector{Int8},Vector{Int},Vector{UInt16},Vector{UInt32},Vector{UInt64}}) c6vgtf8qt6
@@ -1724,7 +1725,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7157(#1<:7140, #1) yol9kf0brl
 7157(Function, #1<:7140, #1) g4ta5jepjl
 7157(NamedTuple) w5y0fqswb1
-7157(NamedTuple, Any) e0rw4ctjff
+7157(NamedTuple, Any) vrneihsg1d
 7157(NamedTuple, NamedTuple) q1glucwntt
 7157(NamedTuple, NamedTuple, Vararg{NamedTuple}) u0i6g4d77l
 7158 onpv291b4l
@@ -2493,6 +2494,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8429(9107) rz6mncvl15
 8429(9108) drt3rpeoiy
 8430 g0zdfj5sic
+8430(7027) h1taebarhu
 8430(8433) xyui8oapuv
 8430(8494) pgar7677ck
 8430(8495) wu0yas9rit
@@ -2500,9 +2502,11 @@ zip(Any, Any, Any) in7jtsh2i4
 8430(9108) nbtia4ve0v
 8430(IOBuffer) r6scf2fdea
 8431 w59rdhhnld
+8431(7027) fgldsug7ac
 8431(8433) eh81orjh7t
 8431(8494) k633c2p2kv
 8431(9107) ka4z0r9dzd
+8431(IOBuffer) t4ma1alabg
 8432 on72oxaamr
 8432(9108, Int) qib6kiu193
 8433 ebv0yxoxyx
