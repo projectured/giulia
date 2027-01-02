@@ -15,6 +15,18 @@
 # The type without `Nothing` and `Missing` stands in the call of `convert`, as in Julia. A scoped value asks `convert` for each value, also for one that fits. Its slot has the name `%converted`, and the tree no test.
 # When the type of the value names a closure, the method also has the type of the place as its written result type (`make_language_result`).
 #
+# No method of the library takes a tuple with names, or a tuple with four parts. So when a method can change a part of such a tuple, the `convert` of the language changes each part in a place of its own, as
+# the one of Julia does. For a place of the type `@NamedTuple{first::Radius,last::Int}`, its tree is
+#
+#     if value isa NamedTuple{(:first,:last)}
+#         part1::Radius = value[1]
+#         part2::Int = value[2]
+#         return (; first = part1, last = part2)
+#     end
+#     return value
+#
+# In the last line, the run process throws the `MethodError` for each other value.
+#
 # The check runs more than one time over a tree, and the type of the value or of the owner of the place can grow. In a later check, `push!(items, 1)` can be a call whose method the run selects, which
 # needs the value alone. So the owner of a place asks for the type of its value with `find_child_type!`, which takes the call away. `place_child!` decides again.
 #
@@ -41,10 +53,11 @@ end
 
 # Whether a method of the program or of the library can win `convert(type, value)` for a value of the type `found`. `find_possible_methods` compares a type in braces only by its name. So for a type
 # that leaves a part open, such as `Vector` or `AbstractVector`, the signature of each method decides: a method for `Type{AbstractVector{T}}` does not take `AbstractVector`, as in Julia.
+# It decides for a tuple type too: a method for `Type{Tuple{A,B}}` takes no tuple type with four parts.
 function has_convert_to(program::Program, type::Int, found::Int)
     names = program.names
     slot = make_convert_slot(names, NAME_CONVERT, type, found)
-    if !leaves_part_open(program, type)
+    if !leaves_part_open(program, type) && !is_tuple_type(names, type)
         return has_own_convert(program, slot)
     end
     types = [get_slot_types(names, slot)[1]]
@@ -54,6 +67,50 @@ function has_convert_to(program::Program, type::Int, found::Int)
         end
     end
     return false
+end
+
+# Whether a place changes a tuple part by part with a call of `convert`, because no method takes the whole tuple, and one can change a part.
+function converts_parts(program::Program, found::Int, type::Int)::Bool
+    names = program.names
+    if found <= 0 || type == 0 || names_unknown_type(names, found) || names_unknown_type(names, type)
+        return false
+    end
+    return !can_take(program, type, found) && !converts_by_method(program, found, type) && has_converted_part(program, found, get_needed_type(names, type))
+end
+
+# Whether a value of the type `found` can be a tuple that changes into the tuple type `type` part by part, where a method of `convert` can change one of the parts.
+function has_converted_part(program::Program, found::Int, type::Int)::Bool
+    names = program.names
+    if !is_tuple_type(names, type) || !can_meet(program, found, make_parts_form(names, type))
+        return false
+    end
+    parts = get_part_types(names, type)
+    converts = false
+    for index in 1:length(parts)
+        part = NAME_ANY                      # only the run knows the parts of a value of an open type
+        if is_tuple_type(names, found)
+            part = get_part_types(names, found)[index]
+        end
+        if converts_by_method(program, part, parts[index]) || converts_parts(program, part, parts[index])
+            converts = true
+        elseif !fits_place(program, part, parts[index])
+            return false
+        end
+    end
+    return converts
+end
+
+# The type of each tuple with the count of parts, and with the names, of a tuple type.
+function make_parts_form(names::TextTable, type::Int)
+    types = Int[]
+    for part in get_part_types(names, type)
+        push!(types, NAME_ANY)
+    end
+    form = make_tuple_type(names, types)
+    if is_named_tuple_type(names, type)
+        return make_named_tuple_type(names, get_part_names(names, type), make_limit(names, form))
+    end
+    return form
 end
 
 # The slot of a call with a type and a value of the type `found`, such as `convert(Type{Radius}, Int)`.
@@ -89,7 +146,9 @@ end
 # Put the call around the child `index` of a node, whose value has the type `found`, when its place of the type `type` needs one. Return the type of the value that the place gets.
 function place_child!(checker::FunctionChecker, node::Node, index::Int, found::Int, type::Int)::Int
     unplace_child!(node, index)
-    if !converts_by_method(checker.program, found, type)
+    # The last result of the `convert` of the language is no tuple that changes part by part.
+    is_result = type == checker.result_type && has_slot_start(checker.program.names, checker.slot, "language convert(")
+    if !converts_by_method(checker.program, found, type) && (is_result || !converts_parts(checker.program, found, type))
         return found
     end
     return put_convert!(checker, node, index, NAME_PLACED, type, found)
@@ -157,6 +216,43 @@ function get_placed_body(name::Int)
         return "return convert(Int, b)::Int"
     end
     return "if b isa Int\nreturn b\nend\nreturn convert(Int, b)::Int"
+end
+
+# The text of the tree of a `convert` that changes a tuple part by part, with `Int` in the place of each type. `found` is the type of the value.
+function get_parts_body(names::TextTable, found::Int, type::Int)
+    lines = String[]
+    parts = String[]
+    for index in 1:length(get_part_types(names, type))
+        part = combine_texts(["part", make_number_text(index)])
+        push!(lines, combine_texts([part, "::Int = b[", make_number_text(index), "]"]))
+        if is_named_tuple_type(names, type)
+            part = combine_texts([get_text(names, get_part_names(names, type)[index]), " = ", part])
+        end
+        push!(parts, part)
+    end
+    if is_named_tuple_type(names, type)
+        push!(lines, combine_texts(["return (; ", join_texts(parts, ", "), ")"]))
+    else
+        push!(lines, combine_texts(["return (", join_texts(parts, ", "), ",)"]))
+    end
+    body = join_texts(lines, "\n")
+    if is_tuple_type(names, found)
+        return body
+    end
+    return combine_texts(["if b isa Int\n", body, "\nend\nreturn b"])
+end
+
+# Put the types into this tree.
+function put_parts_types!(names::TextTable, tree::Node, found::Int, type::Int)
+    block = tree.children[3]
+    if !is_tuple_type(names, found)
+        block.children[1].children[1].children[2].name = make_parts_form(names, type)
+        block = block.children[1].children[2]
+    end
+    types = get_part_types(names, type)
+    for index in 1:length(types)
+        block.children[index].children[3].name = types[index]
+    end
 end
 
 # Put the types into the tree of a `convert`, a `%placed` or a `%converted`: the type of the place, and the one that the call of `convert` asks for.

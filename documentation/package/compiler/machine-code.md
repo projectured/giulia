@@ -113,7 +113,7 @@ machine. So a block has the same bytes in each process, and its key can be the h
   goes to `convert_value` of the run process, which gives the changed value or the exception of `convert` in Julia.
 - **A place that calls a method of `convert`.** When the compiler knows the type of the place and a method can take the value, the check puts the call `%placed(Radius, 2)` around the value
   ([PlacedValue.gl](../../../compiler/PlacedValue.gl)). It calls the slot `language %placed(Type{Radius}, Int)`, whose tree tests the type and calls `convert`. The code writes the value first and the call at the place, because Julia
-  computes all values of an array before it changes the first one.
+  computes all values of an array before it changes the first one. For a tuple with a part that needs a method, the called slot `language convert(Type{T}, …)` has one variable with a written type for each part, and each of them is such a place.
 - **A place whose type only the run knows,** such as the field of `object.name = x` for an open `object`. The run process writes nothing for a value that needs a method. It names the type and the value, and the code calls the slot `language %placed(Type, Any)` and asks the run process again with the result. This is a loop, because
   a struct can name a type for each of its fields. The run process calls no code itself: the walk of the calls that wait goes only from code to code.
 - **`invoke`.** `invoke(width, Tuple{Item}, label)` calls the slot `width(Item)`, as a direct call. The code computes all values, and then it tests each value of an

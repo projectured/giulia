@@ -590,7 +590,15 @@ function make_language_tree(program::Program, slot::Int)
     if result != 0
         head = combine_texts([head, "::Int"])
     end
-    tree = read_source(program, combine_texts(["function compare", head, "\n", get_language_body(names, name, types), "\nend"]))
+    # A `convert` into a tuple type changes the parts one by one when one of them needs it.
+    changes_each_part = name == NAME_CONVERT && has_converted_part(program, types[2], get_type_of_value(names, types[1]))
+    body = ""
+    if changes_each_part
+        body = get_parts_body(names, types[2], get_type_of_value(names, types[1]))
+    else
+        body = get_language_body(names, name, types)
+    end
+    tree = read_source(program, combine_texts(["function compare", head, "\n", body, "\nend"]))
     arguments = tree.children[1].children
     for index in 1:length(arguments)
         arguments[index].children[1].name = types[index]
@@ -598,7 +606,9 @@ function make_language_tree(program::Program, slot::Int)
     if result != 0
         tree.children[2].name = result
     end
-    if name == NAME_PLACED || name == NAME_CONVERTED || name == NAME_CONVERT && get_type_of_value(names, types[1]) != NAME_NOTHING_TYPE
+    if changes_each_part
+        put_parts_types!(names, tree, types[2], get_type_of_value(names, types[1]))
+    elseif name == NAME_PLACED || name == NAME_CONVERTED || name == NAME_CONVERT && get_type_of_value(names, types[1]) != NAME_NOTHING_TYPE
         put_convert_types!(names, name, tree, get_type_of_value(names, types[1]))
     end
     tree.name = name

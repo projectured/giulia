@@ -141,27 +141,34 @@ function fits_place(program::Program, found::Int, type::Int)::Bool
 end
 
 # Whether a value of the type `found` is a tuple of which a part changes in a place of a type. As in Julia, the place changes each part: `(a = 1,)` is `(a = 1.0,)` in a place of the type
-# `@NamedTuple{a::Float64}`. A part that a method of `convert` can change is not in the language yet: the code of the place calls no method for a part.
+# `@NamedTuple{a::Float64}`. When a method of `convert` can change a part, the call around the value of the place changes the tuple (`converts_parts`).
 function changes_parts(program::Program, found::Int, type::Int)::Bool
     names = program.names
-    if found == 0 || type == 0 || !is_tuple_type(names, found) || can_take(program, type, found)
+    if found == 0 || type == 0
         return false
     end
     needed = get_needed_type(names, type)
-    if !is_tuple_type(names, needed) || is_named_tuple_type(names, needed) != is_named_tuple_type(names, found) || is_named_tuple_type(names, found) && !has_same_names(names, needed, found)
+    if !has_same_parts(names, found, needed) || can_take(program, type, found)
         return false
     end
     parts = get_part_types(names, needed)
     found_parts = get_part_types(names, found)
-    if length(parts) != length(found_parts)
-        return false
-    end
     for index in 1:length(parts)
         if !fits_place(program, found_parts[index], parts[index]) || converts_by_method(program, found_parts[index], parts[index])
             return false
         end
     end
     return true
+end
+
+# Whether two types are those of tuples with the same count of parts and the same names.
+function has_same_parts(names::TextTable, type::Int, other::Int)
+    if !is_tuple_type(names, type) || !is_tuple_type(names, other) || is_named_tuple_type(names, type) != is_named_tuple_type(names, other)
+        return false
+    elseif is_named_tuple_type(names, type)
+        return has_same_names(names, type, other)
+    end
+    return length(get_part_types(names, type)) == length(get_part_types(names, other))
 end
 
 # Whether only the run knows if a value of the open type `found` fits a place of a type, or changes there as `convert` of Julia does. For an open type of which
@@ -186,7 +193,7 @@ function fits_places(program::Program, types::Vector{Int}, field_types::Vector{I
         return false
     end
     for index in 1:length(types)
-        if !fits_place(program, types[index], field_types[index]) && !converts_by_method(program, types[index], field_types[index])
+        if !fits_place(program, types[index], field_types[index]) && !converts_by_method(program, types[index], field_types[index]) && !converts_parts(program, types[index], field_types[index])
             return false
         end
     end

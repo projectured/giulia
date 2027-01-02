@@ -6883,6 +6883,9 @@ method of `convert` follows Julia completely. The points below are proposals of 
   the type. It makes a call ambiguous where Julia does.
 - **A place that only the run finds asks the code.** The run process writes nothing, and it names the type of the place. The code calls `%placed` with this type and the value, and asks the run process again with the result.
 - **A part of a tuple goes the same way.** In `disc.radius, count = 1, 2`, the tree has no node for the value of the first part, so the check has no place for its call. The code asks the run process, and calls `%placed` when it names the type.
+- **The `convert` of the language changes a tuple part by part** when one of the parts needs a method: `(range = (1, 2),)` for a field `@NamedTuple{range::Tuple{Float64,Float64}}`. Julia has such a method in `Base`. Each part goes to a
+  variable with the type of the part, so it calls the method that Julia calls, and a part that has its type calls none (`has_converted_part`). Without it, the edit refused this value, because the library has a method for `Tuple{A,B}` and no method can
+  take a tuple with names.
 - **Of a union, only the types that do not fit the place count.** When no method takes one of them, the place has no call, and the run throws. So a `Vector{Int}` takes a value of the type `Union{Nothing,Vector{Int}}`.
 - **Rejected: a call from the run process to the code of the program.** The walk of the calls that wait goes from code to code, so it can not pass a function of the run process in the middle. A stop, an exception and a search for free memory
   would then see a wrong chain of calls.

@@ -60,13 +60,66 @@ const OPEN_TUPLE_PROGRAM = """
     end
     const FIRST_CORNER::Tuple{Float64,Float64} = get_corner(hide((1, 2, 3, 4)))
     const SOME_SIZES::Vector{Float64} = [1, 2]
+    struct Radius
+        size::Float64
+    end
+    Base.convert(::Type{Radius}, size::Real) = Radius(size)
+    struct Disc
+        parts::@NamedTuple{range::Tuple{Float64,Int},radius::Radius,name::Symbol}
+    end
+    struct Row
+        parts::Tuple{Radius,Int,Any,Vector{Float64}}
+    end
+    function give_parts(value)::@NamedTuple{range::Tuple{Float64,Int},radius::Radius,name::Symbol}
+        return value
+    end
+    function name_parts(range, radius, name)::@NamedTuple{range::Tuple{Float64,Int},radius::Radius,name::Symbol}
+        return (range = range, radius = radius, name = name)
+    end
+    function find_parts(range, radius)::Union{Nothing,@NamedTuple{range::Tuple{Float64,Int},radius::Radius}}
+        return (range = range, radius = radius)
+    end
+    function give_inner_parts(value)::@NamedTuple{inner::@NamedTuple{range::Tuple{Float64,Int},other::Any}}
+        return value
+    end
+    function name_inner_parts(range, other)
+        return string(give_inner_parts((inner = (range = range, other = other),)).inner.range)
+    end
+    function give_row(value)::Tuple{Radius,Int,Any,Vector{Float64}}
+        return value
+    end
+    function push_parts(range)
+        rows = @NamedTuple{range::Tuple{Float64,Int}}[]
+        push!(rows, (range = range,))
+        return string(rows[1].range)
+    end
+    function convert_parts(range)
+        return string(convert(@NamedTuple{range::Tuple{Float64,Int},radius::Radius}, (range = range, radius = 2)))
+    end
+    const FIRST_RANGES::@NamedTuple{first::Tuple{Float64,Float64},last::Tuple{Float64,Float64}} = (first = get_corner(hide((1, 2, 3, 4))), last = get_corner(hide(Any[5, 6, 7, 8])))
     """
+# An own method of `convert` for each tuple with two parts. It adds 100 to the second part, so the text shows each place that calls it.
+const OWN_TUPLE_METHOD = """
+    function Base.convert(::Type{Tuple{A,B}}, parts::Tuple)::Tuple{A,B} where {A, B}
+        return (convert(A, parts[1])::A, (convert(B, parts[2]) + 100)::B)
+    end
+    """
+const GIVEN_RANGES = ["(1, 2)", "(1.0, 2)", "hide((1, 2))", "hide((1.0, 2))", "(hide(1), 2)", "hide((1.5, 2.5))", "hide(\"text\")", "hide((1, \"a\"))"]
+const GIVEN_PARTS = ["(range = (1, 2), radius = 3, name = :disc)", "(range = (1.0, 2), radius = Radius(3.0), name = :disc)", "(range = (1, 2), radius = 3)", "(radius = 3, range = (1, 2), name = :disc)", "(range = 1, radius = 3, name = :disc)",
+                     "nothing", "1"]
 const BOX_PAIRS = ["(1, 2, 30, 40)" => "(100, 200, 31, 43)", "(1.5, 2, 30.0, 40)" => "(100, 200.25, 31, 43)", "Any[1, 2, 30, 40]" => "Any[100, 2.5, 31, 43]", "(1, 2)" => "(3.5, 4)", "(1, 2, 3)" => "(4, 5)",
                    "(1, \"a\", 3, 4)" => "(1, 2, 3, 4)", "(0, 0, 0, 0)" => "(true, UInt8(2), 1, 1)"]
 
 @testset "a tuple whose parts only the run knows changes into a tuple with exact types" begin
     calls = ["$name(hide($first_box), hide($last_box))" for name in ("draw_centres", "draw_part", "draw_rounded", "draw_directions", "draw_mark") for (first_box, last_box) in BOX_PAIRS]
-    @test find_call_differences(OPEN_TUPLE_PROGRAM, [calls; "string(FIRST_CORNER, SOME_SIZES)"]; library = CONVERT_LIBRARY) == []
+    @test find_call_differences(OPEN_TUPLE_PROGRAM, [calls; "string(FIRST_CORNER, SOME_SIZES, FIRST_RANGES)"]; library = CONVERT_LIBRARY) == []
+    # A part that needs a method of `convert`, with the method of the library for a tuple and with an own one.
+    calls = ["string(name_parts($range, $radius, $name))" for range in GIVEN_RANGES for (radius, name) in [("3", ":disc"), ("hide(Radius(3))", "hide(:disc)"), ("hide(\"a\")", ":disc"), ("3", "hide(4)")]]
+    append!(calls, ["$place" for range in GIVEN_RANGES for place in ["string(find_parts($range, 4))", "name_inner_parts($range, 4)", "push_parts($range)", "convert_parts($range)", "string(Disc((range = $range, radius = hide(5), name = :disc)).parts)"]])
+    append!(calls, ["string(give_parts(hide($parts)))" for parts in GIVEN_PARTS])
+    append!(calls, ["string($place($row)$field)" for (place, field) in ["Row" => ".parts[4]", "give_row" => "[1]"] for row in ["(1, 2, \"any\", [1, 2])", "hide((1, 2, 3, [4]))", "hide((1, 2, 3, 4))", "hide((1, 2, 3))", "(hide(1), 2, nothing, hide([1.5]))"]])
+    @test find_call_differences(OPEN_TUPLE_PROGRAM, calls; library = CONVERT_LIBRARY) == []
+    @test find_call_differences(OPEN_TUPLE_PROGRAM * OWN_TUPLE_METHOD, calls; library = CONVERT_LIBRARY) == []
 end
 
 # A value of a union, and a part of a tuple, for a place that a method of the library can fill.

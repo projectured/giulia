@@ -5626,7 +5626,7 @@ function find_listed_call_type!(checker::FunctionChecker, node::Node)
 end
 
 # The type of `convert(T, value)`. A method of the program or of the library that takes the call wins. Else the language gives back a value that has the type, and it changes a number, as a
-# place of the type `T` does. When only the run knows `T`, the run selects the method, and the last one is that of `CONVERT_METHODS`.
+# place of the type `T` does. It changes a tuple part by part. When only the run knows `T`, the run selects the method, and the last one is that of `CONVERT_METHODS`.
 function find_convert_type!(checker::FunctionChecker, node::Node)
     program = checker.program
     names = program.names
@@ -5639,11 +5639,18 @@ function find_convert_type!(checker::FunctionChecker, node::Node)
     end
     selecting = list_selecting_types(program, NAME_CONVERT, node.children, types)
     slot = get_slot!(names, NAME_CONVERT, selecting)
-    if has_own_convert(program, slot)
-        return find_selected_type!(checker, node, selecting)
-    elseif is_type_of_type(names, selecting[1])
+    type = 0
+    if is_type_of_type(names, selecting[1])
         type = get_type_of_value(names, selecting[1])
-        if fits_place(program, types[2], type) || get_needed_type(names, type) != type
+    end
+    has_own = has_own_convert(program, slot)
+    if type != 0 && is_tuple_type(names, type)
+        has_own = has_convert_to(program, type, types[2])
+    end
+    if has_own
+        return find_selected_type!(checker, node, selecting)
+    elseif type != 0
+        if fits_place(program, types[2], type) || get_needed_type(names, type) != type || has_converted_part(program, types[2], type)
             return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, slot))
         end
         add_check_error!(checker, node, combine_texts(["there is no method ", get_text(names, slot), "; the language changes only numbers, characters and values that have the type, so ",
