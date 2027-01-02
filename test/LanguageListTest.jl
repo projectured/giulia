@@ -168,7 +168,7 @@ end
 end
 
 @testset "the values that an operator with a list does not take yet" begin
-    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "add_flags(flags::Flags...) = +(flags...)\nfunction use(text::String)\n    return string(add_flags(Flags(1)))\nend\n")
+    program = compile_program(CALL_LIBRARY * "\n" * LANGUAGE_LIST_HEAD * "function use(text::String)\n    return string(add_lengths(Meter(1)))\nend\n")
     result = only(run_calls(program, ["use" => "ab"]))
     @test result.outcome == Giulia.stopped && contains(result.text, "with a list of one value that is no number is not in the language yet")
     # In Julia, the own method is not called here, and each run gives a number. The call of a value of an open type with two values has the same limit.
