@@ -235,6 +235,15 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
       the land and the push with these three rows and the one above on 2026-12-30.** Another row over 2 % needs a new question.
 - [ ] **Step 4: the known places of the code.** The kept build knows the place of each block, so the build does not ask the store for each one, and it reads the blocks together. *Done when* the same builds need 0.3 s less than after step 3. If the gain is smaller, the step does not land.
 
+- [ ] **Step 5: the log of the store stays small,** on the branch `log-of-the-store` ([section 5.1](#51-the-builds-of-the-converted-editor)). *Done when* the log is below 64 MB a few seconds after a `load`, and after the end of a request that reads an old state. **It waits:** the proof run did not show that a large log makes a build slow. Its sure gain is the space on the disk: 1.5 GB after a `load` of the editor, until the next edit.
+  - The keeper tried to make the log empty only after 64 MB more. A `load` writes its program in one transaction, so each try before its end failed, and no try came after it.
+  - Now the keeper tries again after each second while the log has 64 MB. Such a try waits for nobody, and it comes only when the database has all of the log.
+- [ ] **Step 6: a build writes only the rows that changed,** on the branch `rows-of-a-build`. The coordinator gave the order on 2027-01-02. *Done when* a build after an edit gives the same bytes as a complete build and no row is missing, also after an edit that leaves a function out, after a merge and on another branch.
+  - The row of the last build says whether its rows of `build_readers` are in the store. `collect` deletes both together. So a build reads the closures only from the codes that the last build did not have.
+  - A second build of the same program writes no row.
+  - A build that uses the last one can write a few rows more than a complete build: it asks for the code of each function of the last build and compares the result types of the changed ones (`find_kept_slots!`), and a function can have left the program. The builds before this step wrote these rows too. Such a row can only make an edit compute one answer more.
+- [ ] **Step 7: the search starts from what the edits changed.** Only a design ([section 5.2](#52-a-design-the-search-starts-from-what-the-edits-changed)). It needs the word of the user.
+
 **What each of the steps 2 to 4 must show:**
 
 - **The same bytes.** After each random edit, the comparison `builds` makes the file two times: with the kept builds, and then as a complete build, after it deleted the rows of the table. Both files must be equal. The edits also delete calls, rename things, add types and methods, and change a struct.
@@ -243,6 +252,66 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
 - **A guard:** a new row of the exact measures, "a build after another body, 2000 methods behind open calls".
 - **The exact run starts with fresh numbers of the functions.** Delete `build/slots` before it. The build of the server keeps the old numbers in this file, and the server copies one mark for each number at each question. On another branch this gave 4.7 % for a build with 2000 open calls without a change of the code. When the branch takes `main` with the repair of `src/ServerBuild.jl` (4f020615b), this step is not necessary.
 - **The cost:** an edit without a build does no more work than today, and the store of the whole editor grows by at most 20 MB for each kept build.
+
+### 5.1 The builds of the converted editor
+
+*Measured on 2027-01-02 with `main` 0b9c4b060, 4 processors, one run, and other work on the computer.* The editor of ProjecturEd after the conversion has about 160,000 codes in its file of 174 MB, and its store has 3 GB.
+
+| The build | Time |
+| --- | --- |
+| a build after an edit of one function, in one run | 10.6 to 11.2 s |
+| the same, in two other runs | 5.7 to 7.3 s |
+| a build without an edit, behind a complete build | 15.1 s |
+
+**Why one run is twice as slow as another one is not known.** The first idea was the log of the store, which had 3 GB in the slow run. A proof run of 2027-01-02 did not confirm it: with an empty log, two builds needed 11.1 and 11.0 s. After the log was emptied by hand, three builds needed 9.0, 9.5 and 7.5 s.
+The measures run in a job with a limit of 8 GB, which holds the pages of the store too. So the builds can wait for the disk, and a measure of these waits comes next.
+
+The parts of a build of 5.65 s after an edit, from a profile of one of the fast runs:
+
+| The part | Time | The step that makes it smaller |
+| --- | --- | --- |
+| the rows of `build_readers` for the closures and the constants (`write_code_rows!`) | 1.81 s | step 6 |
+| the list of the functions (`find_kept_slots!`): the number of each code 0.80 s, the names of the slots 0.40 s | 1.28 s | step 7 |
+| the places of the codes, and the join of the codes | 0.87 s | step 4 |
+| the sizes of the frames, the number of the build and small steps | 0.74 s | |
+| the records of the answers and what they read | 0.27 s | |
+| the names and the texts of the functions | 0.21 s | |
+| the row of the last build, and the write of the file | 0.2 s | |
+| the start and the end of the request | 0.2 s | |
+| LLVM | below 0.05 s | |
+
+**Calculated from this table:** with step 6, this build needs about 4 s in place of 5.65 s. With step 7 it needs about 3 s. The goal of 2 s needs step 4 too.
+
+### 5.2 A design: the search starts from what the edits changed
+
+*A proposal of 2027-01-02. Nothing is built.*
+
+**The problem.** A build after an edit asks the store for the number of each of the 160,000 codes of the file, and compares it with the number of the last build. Mostly one to five of them are other ones. This needs 0.80 s, and it grows with the program.
+
+**A small example.** The program has `area(square::Square)`, and 159,999 other functions. An edit changes its body. The check of the edit writes a new state for the answers about `area`, and for no other function. So the store knows already where the search can start.
+
+**What the build would do:**
+
+1. It reads which questions got a state between the program of the last build and the new one. `list_changed_states` in [ProgramVersion.gl](../../parser/ProgramVersion.gl) does this for a program that changes itself.
+2. It goes from each answer that is another one to its readers in `build_readers`, and it stops at each answer that is the same (`walk_changed_answers!` in [BuildReaders.gl](../../server/BuildReaders.gl)).
+3. The codes that it finds are the changed ones. Each other function keeps the number of its code from the last build.
+
+**What it must read:**
+
+- **The states of the checks between the two programs.** The table `states` has the question first in its key, so this search reads all states of the store. Two ways make it small: each check keeps a list of its questions, which costs each edit 4 bytes for each state, or the table gets an index, which costs each edit more. The time of the search is not measured yet.
+- **The rows of `build_readers`.** Only a program with the compiler has them. Each other program keeps the search of today, or its builds must write the rows too: 1,656,079 rows with 26 MB for the editor of ProjecturEd.
+
+**What can go wrong:**
+
+- **A missing row gives a wrong file.** Today a missing row costs a build nothing, because it compares each code. With this design, the file would hold old code, and nobody would see it. This is the largest risk. The comparison `build-texts` checks the rows after each build since step 6, and the bytes of the file against a complete build.
+- **A change that no edit made.** The file of a C library can change between two builds, and the version of the compiler or a setting too. A kept build belongs to one server, so the compiler and its settings are safe. The libraries need a test of their own before the search starts.
+- **A last build that is far away,** such as that of another branch or from before a large merge. Then the list of the states is long. From some number of states on, the search of today is faster, so it must stay as the second way. Two ways for one result need a comparison for each.
+- **The number of the states that an edit writes.** The search compares one answer for each of them, also when the answer stays the same. Two changes of the compiler matter here. With fault 413, all functions that call each other in a circle take their answers together, and the largest circle of the editor can have thousands of functions.
+  Fault 786 is that an edit of a method of `::` asks for the description of 6,389 types again. Both make the list longer, and not the walk: the answers stay the same, so it stops at once.
+
+**What it saves:** at most 0.80 s of the build, less the time of the search in `states`. The names of the slots (0.40 s) stay, because the next steps of the build need them.
+
+**The recommendation:** build it only after step 6 and after step 4. Step 4 saves about the same time, and a fault in it can not give a file with old code. When a build after an edit then still needs more than 2 s, this design is the next one.
 
 ## 6. The first edit after a load
 

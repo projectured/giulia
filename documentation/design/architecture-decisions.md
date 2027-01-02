@@ -8099,17 +8099,20 @@ on the memory of the program table because it's always possible to switch back u
 
 - **An edit in the server never reads the table,** so its work stays the same. The build of a program without the compiler writes no row.
 - **A build writes the rows of all its answers,** also of one whose record another build wrote. The rows that are there stay.
+- **A build does not write again what the last build wrote** (a proposal of the assistant). The row of the last build in `kept_builds` says whether its rows are in the store, and `collect` deletes both together. A build reads the closures only from the codes that the last build did not have,
+  and a second build of the same program writes no row. The rows of the constants are made in each build, because a constant can reach a code that changed.
+  - **Why:** for the editor, a build after an edit of one function read the texts of all codes, 1.8 s of 5.7 s.
 - **`collect` keeps the records and the rows of the last build of each file with the compiler.** Without them, a program that runs would find no code to change at its next edit.
 - **A build without the rows says so** in the column `has_readers` of its row in `builds` (a proposal of the assistant). This is a build at another safety level than the process, which writes no record, or a build beside
   a `collect`. The edit inside of a program refuses such a program, and its text says what the person can do: build the program again, at the safety level of the process and without a `collect` at the same time.
 - **The table also says which closures a code holds** (a proposal of the assistant; step 2 of [the plan](../../plan/pending/a-program-changes-itself.md#6-the-steps) asks for such a list). A changed closure gets another number in the process, because an old closure stays in its
   old version. So each code that holds the number changes too. In the editor, 8,933 codes hold a closure of another function, and only 393 of them read a question about it, so the reads alone do not find them. There are 24,959 such rows, about 0.4 MB. A closure
-  has 3 codes in the median and 40 at most. A build reads the slots of all its codes for these rows: 0.5 s for 161,179 codes, measured in Giulia.
+  has 3 codes in the median and 40 at most. The first build reads the slots of all its codes for these rows.
 - **Rejected: a closure keeps its number when its code changes.** No code would change then, but an old closure would run the new code.
 - **Cost, for the text of the editor:** 163,066 answers with 1,656,079 reads, which need 26.1 MB, 1.7 % of the store. A build with the compiler needs about 1.3 s more (computed with SQLite from Python). `collect` keeps 62 MB more for each such file.
 - **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
 - **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
-- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl).
+- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl), and the random comparison `build-texts`, which compares the rows after each build with those of a build that uses nothing of the last one. No row is missing. A build that uses the last one can have more rows, because it also asks for the code of each function of that build, and a function can have left the program.
 
 ## 348. The key `:compact` makes the text of a float short
 
