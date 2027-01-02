@@ -11,3 +11,13 @@ function test_requests_of_whole_server()
     return check_parts(answer, ["\"errors\": []", "\"passed\": 1"]) && check_parts(shown, ["return x + 1"]) && !refused.is_good &&
         check_parts(refused.text, ["there is no branch other"]) && check_parts(edited, ["\"test_add()\"", "\"failed\""])
 end
+
+# The name of the library is empty for a C function of the program itself, and an edit walks over the question about this name.
+function test_edit_beside_a_library_without_a_name()
+    declares(outside_effect)
+    server = start_test_server()
+    answer = set_main(server, "const OWN_LIBRARY = \"\"\n\nfunction read_parent()\n    return ccall((:getppid, OWN_LIBRARY), Int32, ())\nend\n\nfunction test_read_parent()\n    declares(outside_effect)\n    return read_parent() > 0\nend")
+    edited = set_main(server, "function test_read_parent_again()\n    declares(outside_effect)\n    return read_parent() > 0\nend")
+    end_test_server(server)
+    return check_parts(answer, ["\"errors\": []", "\"passed\": 1"]) && check_parts(edited, ["\"errors\": []", "\"passed\": 1"])
+end
