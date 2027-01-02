@@ -264,11 +264,32 @@ end
         function get_size(shape::Union{Shape,Int}, count::Int)
             return "the larger union"
         end
+        abstract type List{T} end
+        struct Row <: List{Int}
+            size::Int
+        end
+        struct Chain{T} <: List{T}
+            first::T
+        end
+        function get_length(list::List{T}) where {T}
+            return "a list"
+        end
+        function get_length(list::Union{Row,Nothing})
+            return "a row"
+        end
+        function get_first(list::List, count)
+            return "a list"
+        end
+        function get_first(list::Union{Chain{T},Row}, count) where {T}
+            return "a chain or a row"
+        end
         """
     calls = ["get_kind(hide(nothing))", "get_kind(hide(true))", "get_form(hide(nothing), 1)", "get_form(hide(Ball(1)), hide(true))", "get_label(hide(Box(1)), hide(\"a\"))",
              "get_label(hide(1), hide(1))", "add_part(hide(1), hide(\"a\"))", "add_part(hide(nothing), hide(\"a\"))",
              # The union wins against a type that is no union and that has a member of the union below it.
              "get_kind(hide(1))", "get_form(hide(Box(1)), 1)",
+             # So does a union beside a type with a type parameter, and a union with a type parameter.
+             "get_length(hide(Row(1)))", "get_length(Row(1))", "get_length(hide(Chain(1)))", "get_first(hide(Chain(\"a\")), 1)", "get_first(Chain(\"a\"), 1)", "get_first(hide(Row(1)), 1)",
              # Julia has no winner here.
              "get_form(hide(Ball(1)), 1)", "get_label(hide(nothing), hide(1))", "add_part(hide(1), hide(1))", "add_part(hide(\"a\"), hide(\"a\"))",
              # Only Julia has one here.

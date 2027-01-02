@@ -882,8 +882,8 @@ const ORDER_HEADS = [
     @test [(calls[parse(Int, chopprefix(call, "run_"))], julia[2], result.text) for ((call, _), julia, result) in find_differences(text, runs)] == []
 end
 
-# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Stock Julia prefers the first
-# one of `add_same`, and has no winner for `add_other`.
+# A type parameter with two places has one exact type, and stock Julia does not see `Amount{S}` as one. So the two methods have no order by their types. Julia compares each argument alone, and the
+# first one of `add_same` wins, because its type has the limit of `Amount`. There is no winner for `add_other`.
 @testset "a type parameter with two places beside a type that a type parameter stands in" begin
     program = """
         struct Amount{T<:Real}
@@ -908,8 +908,8 @@ end
     calls = ["$name(hide(Amount($value)), hide(Amount(2)))" for name in ("add_same", "add_other") for value in ("1", "2.5")]
     text, runs = make_form_program(program, calls)
     @test find_errors(ask_about(text)) == []
-    @test [(result.outcome, is_no_winner(result.text)) for (_, _, result) in find_differences(text, runs[[1, 3]])] == [(Giulia.stopped, true), (Giulia.stopped, true)]
-    @test find_differences(text, runs[[2, 4]]) == []
+    @test [(result.outcome, is_no_winner(result.text)) for (_, _, result) in find_differences(text, runs[[3]])] == [(Giulia.stopped, true)]
+    @test find_differences(text, runs[[1, 2, 4]]) == []
 end
 
 # A type parameter with two places in one limit is one exact type, as with two arguments. Each line has the head of a method and the values of its calls.

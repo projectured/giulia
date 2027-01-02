@@ -2061,7 +2061,10 @@ entries `open width(M)` and `boxed width(M)` of each method `width(M)` that can 
   of the first word says so. A pair without a common call does not count, such as two methods for two different structs: the run reads the bits only for methods that fit one call.
 - **`hasmethod` in the run** gives `false` where the call throws the `MethodError`, as in Julia, and ends the run where the call ends it.
 - **A call with exact types** needs no such rule. The compiler refuses it, and in an exact code it is a stop that no `catch` takes.
-- **Rejected:** the order of Julia for unions in this step. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
+- **A union beside a type with a type parameter** has the winner of Julia in the cases that a comparison shows (`is_preferred_open_union` and `is_one_type_without_order` of
+  [TypeMatch.gl](../../compiler/TypeMatch.gl)), such as `f(::Union{Row,Nothing})` beside `f(::AbstractVector{T}) where {T}`. For 20,398 such pairs of 106,597 random winners, the winner was each time that of
+  `Base.morespecific`. Where Julia alone has a winner, because it compares two types by their names, the call keeps its error.
+- **Rejected:** the complete order of Julia for unions. Its rule has special cases for unions, for braces and for type parameters, and each one needs a comparison of its own.
 - **Shown by:** the test "a catch takes the end of a call without a winner only when Julia has no winner" of [LanguageTest.jl](../../test/LanguageTest.jl), the test "a method that surely does not win
   against another one does not win in Julia" of [TypeParameterTest.jl](../../test/TypeParameterTest.jl), and the random calls of `compare_run_selections`.
 
