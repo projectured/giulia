@@ -270,6 +270,11 @@ end
         @test [message for (_, _, message) in find_errors(ask_about("$(head)function f()\n    return $call\nend\n"))] == ["a call needs a function, this value gives $type"]
     end
     @test find_errors(ask_about("$(head)function f()\n    return (x -> x + 1).(3)\nend\n")) == []
+    # The name of a function or of a type stays in the call, and one without a meaning does too.
+    for (call, message) in ("absent .- 1" => "there is no variable or constant absent", "(absent .- +position) .* 2" => "there is no variable or constant absent",
+                            "make_state .+ 1" => "there is no method +(typeof(make_state), Int)", "position .+ make_state" => "there is no method +(Int, typeof(make_state))")
+        @test [message for (_, _, message) in find_errors(ask_about("$DOTTED_LIBRARY\n$(head)function f(position::Int)\n    return $call\nend\n"))] == [message]
+    end
 end
 
 @testset "the compiler knows the type of the result" begin

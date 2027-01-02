@@ -322,6 +322,68 @@ const STOP_PROGRAM = TEXT_FUNCTIONS * """
         run()
         return use_twice(x -> show_number(x), value)
     end
+    function use_choice(value::T, flag::Bool, log::Vector{String}) where {T}
+        push!(log, "before")
+        text = flag ? show_number(value) : note(log, "other")
+        push!(log, "after")
+        return text
+    end
+    function use_choice_part(value::T, flag::Bool, log::Vector{String}) where {T}
+        return join_three(note(log, "first"), flag ? "one" : length(log) > 5 ? "two" : show_number(value), note(log, "third"))
+    end
+    function use_choice_condition(value::T, log::Vector{String}) where {T}
+        text = value ? note(log, "yes") : note(log, "no")
+        return text
+    end
+    function use_choice_place(value::T, flag::Bool, log::Vector{String}) where {T}
+        slot = Slot{String}("a", 1)
+        text = begin
+            push!(log, "block")
+            if flag
+                slot.value = value
+            else
+                show_number(slot.count)
+            end
+        end
+        push!(log, slot.value)
+        return show_number(text)
+    end
+    function use_choice_try(value::T, log::Vector{String}) where {T}
+        text = try
+            show_number(value)
+        catch exception
+            exception isa MethodError ? note(log, "caught") : note(log, "another")
+        end
+        return text
+    end
+    # Each of these methods calls its own code for another type, and this code can stop.
+    function call_other(value::T, log::Vector{String}) where {T}
+        push!(log, "call")
+        if value isa Int
+            return join_three("a", call_other(2.5, log), "c")
+        end
+        return show_number(value)
+    end
+    function call_default(value::T, text = show_number(value))::String where {T}
+        if value isa Int
+            return join_three("a", call_default(2.5), "c")
+        end
+        return text
+    end
+    function call_first(value::T, log::Vector{String}) where {T}
+        push!(log, "first")
+        if value isa Int
+            return join_three("a", call_second(2.5, log), "c")
+        end
+        return show_number(value)
+    end
+    function call_second(value::T, log::Vector{String}) where {T}
+        push!(log, "second")
+        if value isa String
+            return join_three("a", call_first(2.5, log), "c")
+        end
+        return show_number(value)
+    end
     """
 
 const STOP_VALUES = ["text", "3", "2.5", "true", "nothing", "Label(4)", "[1, 2]"]
@@ -340,7 +402,11 @@ const STOP_CALLS = [
     "add" => "is_done(add_all(_, 1))", "largest" => "is_done(get_largest([_, _]))", "second" => "is_done(get_second(_))", "never" => "never_back(_, log)",
     "never_value" => "never_in_value(_, log)", "never_condition" => "never_in_condition(_, log)", "never_try" => "never_in_try(_, log)", "never_closure" => "never_in_closure(_, log)",
     "never_result" => "never_as_result(_, log)", "never_statement" => "never_as_statement(_, log)", "type" => "get_type_text(_)", "types" => "get_type_text(_, 3; more = 2)",
-    "invoke" => "invoke(get_type_text, Tuple{Any}, _)", "short_nothing" => "short_nothing(_, log)", "short_never" => "short_never(_, log)", "short_own" => "short_own(_, log)"]
+    "invoke" => "invoke(get_type_text, Tuple{Any}, _)", "short_nothing" => "short_nothing(_, log)", "short_never" => "short_never(_, log)", "short_own" => "short_own(_, log)",
+    "choice" => "use_choice(_, true, log)", "choice_other" => "use_choice(_, false, log)", "choice_part" => "use_choice_part(_, false, log)",
+    "choice_part_other" => "use_choice_part(_, true, log)", "choice_condition" => "use_choice_condition(_, log)", "choice_place" => "use_choice_place(_, true, log)",
+    "choice_try" => "use_choice_try(_, log)", "call_other" => "call_other(_, log)",
+    "call_default" => "call_default(_)", "call_first" => "call_first(_, log)", "call_second" => "call_second(_, log)"]
 
 "A function that calls a method with one value, and gives what the method did, and its result or the type of its exception."
 make_stop_call(name, call) = """

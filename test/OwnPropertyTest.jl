@@ -1219,6 +1219,32 @@ end
     @test circles > 50
 end
 
+# The own check of a method for `Box{T}` asks for the type of `box.size` when `T` is not known. The code of the property then has a value of an unknown type, and no machine code.
+@testset "the own check of a method reads a property of a struct with an unknown type" begin
+    start = "struct Label\n    size::Int\nend\nstruct Box{T}\n    item::T\n    count::Int\nend\n"
+    get_method(result) = "function Base.getproperty(box::Box{T}, name::Symbol) where {T}\n    if name === :size\n        return $result\n    end\n    return getfield(box, name)\nend\n"
+    get_use(result) = "function use(box::Box{T}) where {T}\n    size = box.size\n    return $result\nend\n"
+    run = "run(text::String) = string(use(Box(Label(3), 4)))\n"
+    for result in ("box.item.size", "getfield(box, :item).size", "getproperty(getfield(box, 1), :size)", "getfield(box.item, :size)", "box.item.size + box.count", "string(box.item.size)", "(box.item.size, 1)[1]")
+        @test find_differences(start * get_method(result) * get_use("size") * run, ["run" => "ab"]) == []
+    end
+    # Only the code for a text stops, so the check goes on behind the property.
+    for result in ("length(box.item)", "box.item + 1", "box.item[1]", "box.item.size")
+        @test find_errors(ask_about(start * get_method(result) * get_use("missing_name(size)"))) == [("use(Box)", 3, "there is no function or struct missing_name")]
+    end
+    # The type of a property that does not depend on `T` is known.
+    @test find_errors(ask_about(start * get_method("box.count") * get_use("size + \"a\""))) == [("use(Box)", 3, "`+` needs two numbers, it gets Int and String")]
+    # An edit of the method gives the answers of a new program.
+    for first_result in ("box.size", "0")
+        program = ask_about(start * get_method(first_result))
+        foreach(question -> get_answer(program, question.kind, program.names.texts[question.name]), copy(program.questions))
+        Compiler.set_definition!(program, Compiler.get_number!(program.names, "getproperty(Box, Symbol)"), get_method("box.item.size"))
+        Compiler.update_program!(program)
+        expected = collect_property_answers(ask_about(start * get_method("box.item.size")))
+        @test [key for (key, answer) in expected if get_answer(program, key...) != answer] == []
+    end
+end
+
 # The use of a property of an open type asks whether an own method takes a value of this type. This is a question of its own, so an edit checks only the uses whose answer changes.
 @testset "a new own method checks only the open uses that it can take" begin
     start = "abstract type Item end\nabstract type Shape end\nstruct Label <: Item\n    size::Int\nend\nstruct Ring <: Shape\n    size::Int\nend\n"

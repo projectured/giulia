@@ -83,6 +83,16 @@ function get_name_entry(names::TextTable, slot::Int)
     return get_text_part(text, first + 1, ncodeunits(text) - 1)
 end
 
+# Whether a slot is that of a property method for a struct with a type that only the callers of a method know, such as `.size of Box{#T {Any}}`, or that of a closure in such a method. The own check
+# of a method with type parameters asks such a slot for the type of `box.size`. No value has such a type, so the slot has the check of a method with unknown types and no machine code.
+function has_unknown_struct(program::Program, slot::Int)
+    names = program.names
+    if is_closure_slot(names, slot)
+        slot = get_closure_method(names, find_function_name(program, slot))
+    end
+    return get_name_entry(names, slot) != "" && names_unknown_type(names, get_slot_struct(names, slot))
+end
+
 # The name for which a slot has the code of a property method, or 0 for each other slot: the number of a field, or a name that the struct does not have.
 function find_slot_name(names::TextTable, slot::Int)
     entry = get_name_entry(names, slot)
