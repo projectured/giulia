@@ -202,9 +202,11 @@ such an object counts as each other value of a variable, also in the answer of a
   reads this field without a check;
 - a function that the newer program does not have;
 - **a closure** by this rule. A closure has only its number in the text of its method, so the update compares the closures of both programs. A closure is an old value
-  when its method is gone, when it uses other variables, or when its text now has another number, as after a new closure before
-  it. When its text is gone, the closure is still the same one as long as its method has as many closures as before: its variables stay, and it
-  runs the new code;
+  when its method is gone, when it uses other variables, when its text now has another number, as after a new closure before
+  it, or when its number now belongs to a closure that had another number before. When its text is gone and the text at its number is new, the closure is
+  still the same one as long as its method has as many closures as before and no other closure of the method changed: its variables stay, and it
+  runs the new code. When two closures changed together, nothing says which new closure is which old one, so both are old values. An update after the
+  change of each one has no such doubt;
 - a value in a place that can not hold it any more: a `Box` in a field `shape::Shape`, when the edit took `Box` away from `Shape`. The same `Box` in a place of `Any` stays;
 - an array, a tuple or a struct in braces whose type names a type that is gone, also when it holds nothing old: `Row[]` or `Box{Row}(1)`. The same is true for
   a closure whose method has a type parameter: `() -> T` can give the type `Row` as long as the closure lives. A variable of the type `Union{Nothing,Shape}` can not stay
@@ -225,6 +227,8 @@ An address of C, such as `Ptr{Point}`, always stays. A value that only a `WeakRe
 - `an address that C keeps: Table.row` is a value that no variable reaches ([memory.md](memory.md)). `a word of count: Row` is a dead value that the search keeps, because a
   number in the variable `count` looks like its address. A search also keeps the dead value that lies right before a value. `forget` of the variable frees it.
 - A place with more than 40 parts has a gap in its middle: ` ⋯ 61 parts ⋯ `.
+
+An old value that is a closure of such a pair has the field `reason` too, with the number of the other closure and the way out.
 
 A method with an error has no closures to compare. So when a value of its closures lives, the update is refused with this reason: `the update can not compare closure 1 of
 make_cells(Scale, Int), because make_cells(Scale, Int) has an error`.

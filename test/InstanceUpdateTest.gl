@@ -667,10 +667,14 @@ const NEW_COUNTER_LINE = "        # The next number.\n        count = count + 10
 
 const CHANGED_CLOSURE_LINE = "        count = count + 10 * step\n"
 
-# Change the code of both closures of `make_cells` and of the counter.
+# Change the code of the first closure of `make_cells` and of the counter, and then the code of the second closure, with an update after each change.
 function change_closures(server::TestServer)::Int
-    return give_definitions(server, combine_texts([write_make_cells("make_cells", combine_texts([FIRST_LINE, SECOND_LINE]), "Cell(first), Cell(second)"), "\n",
+    first = give_definitions(server, combine_texts([write_make_cells("make_cells", combine_texts([FIRST_LINE, "    second = (value::Int) -> value + count\n"]), "Cell(first), Cell(second)"), "\n",
         write_next_counter("0", "Int", CHANGED_CLOSURE_LINE)]))
+    check_updated(server, 2, first)
+    both = give_definitions(server, write_make_cells("make_cells", combine_texts([FIRST_LINE, SECOND_LINE]), "Cell(first), Cell(second)"))
+    check_updated(server, first, both)
+    return both
 end
 
 # Add a comment to the counter, and a closure behind the others.
@@ -684,7 +688,6 @@ function start_compared_instance()::TestServer
     server = start_updated_instance(COMPARED_PROGRAM)
     check_passing_run(server, COMPARED_CODE)
     changed = change_closures(server)
-    check_updated(server, 2, changed)
     check_updated(server, changed, add_third_closure(server))
     return server
 end
@@ -707,7 +710,6 @@ function test_update_changes_code_of_closures()
     check_passing_run(server, COMPARED_CODE)
     check_instance_code(server, COMPARED_QUESTION, "(12, 14, 1)")
     changed = change_closures(server)
-    check_updated(server, 2, changed)
     check_instance_code(server, COMPARED_QUESTION, "(13, -6, 11)")
     check_updated(server, changed, add_third_closure(server))
     check_instance_code(server, COMPARED_QUESTION, "(13, -6, 21)")
@@ -746,7 +748,52 @@ function test_update_refuses_swapped_closures_with_same_variables()
     check_passing_run(server, "cells = make_cells(10)")
     newest = give_definitions(server, "function make_cells(count::Int)\n    second = (value::Int) -> value - count\n    first = (value::Int) -> value + count\n    return [Cell(first), Cell(second)]\nend")
     check_refused_update(server, 2, newest, [show_old_entry("closure 1 of make_cells(Int)", 1, ["cells[1].compute"]), show_old_entry("closure 2 of make_cells(Int)", 1, ["cells[2].compute"])])
+    # The text of the first closure is gone, and the second one took its number.
+    newest = give_definitions(server, "function make_cells(count::Int)\n    second = (value::Int) -> value - count\n    third = (value::Int) -> value * count\n    return [Cell(second), Cell(third)]\nend")
+    check_refused_update(server, 2, newest, [show_old_entry("closure 1 of make_cells(Int)", 1, ["cells[1].compute"]), show_old_entry("closure 2 of make_cells(Int)", 1, ["cells[2].compute"])])
     check_instance_code(server, "(cells[1].compute(1), cells[2].compute(1))", "(11, -9)")
+    end_test_server(server)
+    return true
+end
+
+function write_two_cells(first::String, second::String)::String
+    return combine_texts(["function make_cells(count::Int)\n    first = (value::Int) -> ", first, "\n    second = (value::Int) -> ", second, "\n    return [Cell(first), Cell(second)]\nend"])
+end
+
+function show_doubt(number::Int)::String
+    entry = show_old_entry(combine_texts(["closure ", make_number_text(number), " of make_cells(Int)"]), 1, [combine_texts(["cells[", make_number_text(number), "].compute"])])
+    return combine_texts([get_text_part(entry, 1, ncodeunits(entry) - 1), ", \"reason\": \"closure ", make_number_text(3 - number),
+        " of the method changed too, and nothing says which new closure is which old one; change one of them, update the instance, and then change the other one\"}"])
+end
+
+# When two closures of a method change together, each place can have the other one now. One change after the other says which one is which.
+function test_update_refuses_two_closures_that_changed_together()
+    declares(outside_effect)
+    server = start_updated_instance(SWAPPED_PROGRAM)
+    check_passing_run(server, "cells = make_cells(10)")
+    newest = give_definitions(server, write_two_cells("value - count * 2", "value + count * 2"))
+    check_refused_update(server, 2, newest, [show_doubt(1), show_doubt(2)])
+    check_instance_code(server, "(cells[1].compute(1), cells[2].compute(1))", "(11, -9)")
+    first = give_definitions(server, write_two_cells("value + count * 2", "value - count"))
+    check_updated(server, 2, first)
+    both = give_definitions(server, write_two_cells("value + count * 2", "value - count * 2"))
+    check_updated(server, first, both)
+    check_instance_code(server, "(cells[1].compute(1), cells[2].compute(1))", "(21, -19)")
+    end_test_server(server)
+    return true
+end
+
+# An edit of a closure inside of another one changes the texts of both, and each one is still the same closure.
+function test_update_changes_closure_inside_of_another_one()
+    declares(outside_effect)
+    server = start_updated_instance(SWAPPED_PROGRAM)
+    inner = "begin\n        add = (more::Int) -> value + more\n        return add(count)\n    end"
+    nested = give_definitions(server, write_two_cells(inner, "value - count"))
+    check_updated(server, 2, nested)
+    check_passing_run(server, "cells = make_cells(10)")
+    newest = give_definitions(server, write_two_cells(replace_text(inner, "value + more", "value + more + more"), "value - count"))
+    check_updated(server, nested, newest)
+    check_instance_code(server, "(cells[1].compute(1), cells[2].compute(1))", "(21, -9)")
     end_test_server(server)
     return true
 end
