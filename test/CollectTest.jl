@@ -229,8 +229,9 @@ end
                 @test contains(collect_before_write(folder, "start", "main", "b"), "\"instance\": \"b\"") && is_sound(send, "main", "Int")
                 send("stop", "b"), send("branch", "old", "loaded"), send("set", "old", "main.gl"; input = "const A = 1")
             end
-            # With other settings of the compiler, the first request checks a program again, and finds the answers of the check of `old`.
-            with_new_server(folder; seed = 1, settings = "copy limit=0") do send
+            # With other settings of the compiler, the first request checks a program again, and finds the answers of the check of `old`. This file has
+            # the setting `copy limit=0`.
+            with_new_server(folder; seed = 1, settings = "copy limit=1") do send
                 send("show", "old", "use_one"), send("delete-branch", "old")
                 @test contains(collect_before_write(folder, "show", "loaded", "use_one"), "\"result\": \"Float64\"") && is_sound(send, "loaded", "Float64")
             end

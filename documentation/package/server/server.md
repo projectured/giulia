@@ -422,7 +422,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [TestObstacle.gl](../../../server/TestObstacle.gl) | the tests that an error stops, which the store keeps |
 | [BranchRule.gl](../../../server/BranchRule.gl) | the setting `tests`: the candidate, and what its tests must show |
 | [Collect.gl](../../../server/Collect.gl), [ComputedTables.gl](../../../server/ComputedTables.gl) | `collect`; the computed tables of a store, in a new store and after another version of Giulia |
-| [Seed.gl](../../../server/Seed.gl), [Build.gl](../../../server/Build.gl), [KeptBuild.gl](../../../server/KeptBuild.gl), [KeptSlots.gl](../../../server/KeptSlots.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; an executable; the parts that a build takes from an earlier one; when the list of the slots stays; which slots an executable has |
+| [Seed.gl](../../../server/Seed.gl), [SeedBlocks.gl](../../../server/SeedBlocks.gl), [Build.gl](../../../server/Build.gl), [KeptBuild.gl](../../../server/KeptBuild.gl), [KeptSlots.gl](../../../server/KeptSlots.gl), [ExecutableSlots.gl](../../../server/ExecutableSlots.gl) | the seed; the blocks that the first start of a clone takes from it; an executable; the parts that a build takes from an earlier one; when the list of the slots stays; which slots an executable has |
 | [OwnStore.gl](../../../server/OwnStore.gl), [OwnStoreBuild.gl](../../../server/OwnStoreBuild.gl) | the store of a program that compiles new code: how the program finds it, and which builds `collect` keeps ([executable.md](../runtime/executable.md#the-own-store-of-a-program)) |
 | [FaultPlace.gl](../../../server/FaultPlace.gl) | the names of the calls that waited at its fault, for `explain-fault` |
 | [BranchAnswer.gl](../../../server/BranchAnswer.gl) | `branch` and `delete-branch` |
@@ -443,6 +443,7 @@ At the start of the server, a copy of the keeper makes the commits that wait for
 | [RequestEndTest.jl](../../../test/RequestEndTest.jl) | each agent gets an answer when the system gives the server no process or no file, and when the error output of the server is closed or full |
 | [InstanceCommandTest.jl](../../../test/InstanceCommandTest.jl) | the commands of the instances, and the code that reads and changes the program |
 | [HashTest.gl](../../../test/HashTest.gl) | SHA-256 and SHA-1 of the texts of the standard, and of one list of bytes for each length from 0 to 200, with the answers of stock Julia |
+| [SeedBlocksTest.gl](../../../test/SeedBlocksTest.gl), [SeedBlocksTest.jl](../../../test/SeedBlocksTest.jl) | the first start of a clone takes a block of the seed only when the text for LLVM, LLVM, the code that makes a block, the processor and the safety level are the same and no byte of the file is another one |
 | [GitBranchTest.jl](../../../test/GitBranchTest.jl) | a git branch that follows: the commits of 16 agents, another writer, faults of git, and kills of git and of the server |
 | [CollectBesideRunTest.jl](../../../test/CollectBesideRunTest.jl) | `build`, `test`, `profile` and `explain` give the right answer when a `collect` ends in the middle of them, and the store keeps no wrong result |
 | [RunCodeTest.jl](../../../test/RunCodeTest.jl) | a program runs new code: the values are those of stock Julia |

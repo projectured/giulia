@@ -296,14 +296,24 @@ function find_code_place(store::Store, key::Int, machine::Int)
     return place
 end
 
-# The table of the calls behind the block at a place of the code file, which this process holds the lock of.
-function read_call_table(store::Store, file::Int, place::Int)
+# The size of the block at a place of the code file, with the sizes of its frames and the table of its calls.
+function read_block_size(store::Store, place::Int)
     statement = prepare_shared_query!(store, QUERY_BLOCK_SIZE, "SELECT size FROM code WHERE place = ?")
     bind_number!(statement, 1, place)
-    size = take_number!(statement)
+    return take_number!(statement)
+end
+
+# The table of the calls behind the block at a place of the code file, which this process holds the lock of.
+function read_call_table(store::Store, file::Int, place::Int)
+    size = read_block_size(store, place)
     start = read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE)
     table = read_number(start, 0, 4) + read_number(start, 4, 4)
     return read_at(file, place + table, size - table)
+end
+
+# The whole block at a place of the code file, which this process holds the lock of, with the two sizes before it, as `make_stored_block` gives it.
+function read_stored_block(store::Store, file::Int, place::Int)
+    return read_at(file, place - BLOCK_START_SIZE, BLOCK_START_SIZE + read_block_size(store, place))
 end
 
 # The sizes of the frames of the block at a place of the code file, which this process holds the lock of.
@@ -658,9 +668,10 @@ function make_blocks(program::Program, works::Vector{CodeWork}, processor::Proce
         count = length(works)
     end
     makers = BlockMaker[]
+    seed = program.store.store.seed_blocks
     prepare_copies()
     for index in 1:count
-        push!(makers, start_block_maker(works, order, list, processor))
+        push!(makers, start_block_maker(works, order, list, processor, seed))
     end
     blocks = Vector{UInt8}[]
     for work in works
@@ -680,7 +691,7 @@ function make_blocks(program::Program, works::Vector{CodeWork}, processor::Proce
             end
             # Without a work, the fault is about none, and a new copy would have it too.
             if stopped != 0 && take_file_place!(list, 0) < length(works)
-                push!(makers, start_block_maker(works, order, list, processor))
+                push!(makers, start_block_maker(works, order, list, processor, seed))
             end
         end
         close_file(maker.output)
@@ -759,36 +770,38 @@ function list_longest_first(works::Vector{CodeWork})
     return compute_text_order(texts)
 end
 
-function start_block_maker(works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor)
+function start_block_maker(works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor, seed::SeedBlocks)
     output = make_memory_file()
     fault = make_memory_file()
     process = copy_process()
     if process == 0
         replace_file(2, fault)
-        write_blocks(output, works, order, list, processor)
+        write_blocks(output, works, order, list, processor, seed)
         end_process(0)
     end
     return BlockMaker(process, output, fault)
 end
 
-# Compile the next work of the list until none is left. The garbage of each block goes away with its arena. A copy
+# Make the block of the next work of the list until none is left: take it from the seed, or compile the text. The garbage of each block goes away with its arena. A copy
 # searches late, so without the arena it would keep the garbage of all its blocks.
-function write_blocks(output::Int, works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor)
+function write_blocks(output::Int, works::Vector{CodeWork}, order::Vector{Int}, list::Int, processor::Processor, seed::SeedBlocks)
     machine = make_code_machine(processor)
     place = take_file_place!(list, 1) + 1
     while place <= length(order)
         number = order[place]
-        run_in_arena(() -> write_block(output, number, works[number].text, machine))
+        run_in_arena(() -> write_block(output, number, find_seed_block(seed, works[number].text, processor), works[number].text, machine))
         place = take_file_place!(list, 1) + 1
     end
 end
 
-# Write the place of a work, and then the size and the bytes of its block.
-function write_block(output::Int, number::Int, text::String, machine::CodeMachine)
+# Write the place of a work, and then the size and the bytes of its block. An empty block is one that the seed does not have.
+function write_block(output::Int, number::Int, block::Vector{UInt8}, text::String, machine::CodeMachine)
     start = UInt8[]
     append_word!(start, number)
     write_bytes(output, start)
-    block = compile_block(text, machine)
+    if length(block) == 0
+        block = compile_block(text, machine)
+    end
     bytes = UInt8[]
     append_word!(bytes, length(block))
     append_bytes!(bytes, block)

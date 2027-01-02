@@ -227,8 +227,8 @@ const OUTPUT_OF_A_ROUND = 200_000
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
 # does not show here. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two processes. A process of
-# `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 8, "questions" => 6.5, "lost-types" => 4, "struct-edits" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
+# `reports` needs up to 6.3 GB. A process of `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
+const MEMORY_OF_KINDS = Dict("reports" => 6.5, "harmless" => 8, "questions" => 6.5, "lost-types" => 4, "struct-edits" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 # The most memory that a process can use, in MB, and the kinds with a limit of their own. The first check of the whole compiler takes 5.1 GB of a round of `harmless`.
 const MEMORY_LIMIT = 7000

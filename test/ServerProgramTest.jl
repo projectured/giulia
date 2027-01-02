@@ -7,6 +7,8 @@ load_helpers("PreparedStore")
     for (; files) in SERVER_TEST_PROGRAMS
         @test filter(!startswith("test/"), files) == list_files("server/groups")
     end
+    # New code in an executable has the compiler with its store. Without a file of the server, only a program with new code stops, with the name of a function that it lacks.
+    @test filter(in(list_files("server/groups")), list_files("parser/compiler-groups")) == list_files("server/groups")
 end
 
 "The start of each definition in a file: the kind and the name, and for a method also its arguments."

@@ -1423,7 +1423,7 @@ end
 "The bytes on the disk: the seed in git, `giulia`, the small run process in it, and a store after a fixed list of edits."
 function measure_disk()
     program = get_server_program()
-    results = [MeasureResult("the seed in git", sum(name -> filesize(joinpath(PROJECT, "seed", name)), SEED_FILES)),
+    results = [MeasureResult("the seed in git", sum(name -> filesize(joinpath(PROJECT, "seed", name)), list_seed_files(joinpath(PROJECT, "seed")))),
                MeasureResult("the size of `giulia`", filesize(program)),
                MeasureResult("the small run process that `giulia` carries", read_run_process_size(program))]
     with_counted_server(; program = REACHING_PROGRAM) do server

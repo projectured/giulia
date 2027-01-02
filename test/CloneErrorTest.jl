@@ -26,18 +26,6 @@ const SERVER_WITH_ERROR = "$SMALL_SERVER\nfunction count_usage_lines()\n    retu
 # With so many functions, a test can stop the start while it makes the program of the branch `server`.
 const MANY_FUNCTIONS = join("\nfunction add_$index(x::Int)\n    return x + $index\nend\n" for index in 1:2000)
 
-# A seed names the version of the groups that make a block of machine code.
-const BLOCK_FILES = ["Llvm", "CodeBlock", "CallTable", "FrameSizes"]
-
-"Make a clone whose server has the functions of a text."
-function make_small_clone(folder, text)
-    make_clone(folder, joinpath(dirname(get_server_program()), "seed"))
-    write(joinpath(folder, "server", "groups"), join("server/$name.gl\n" for name in [BLOCK_FILES; "Small"]))
-    foreach(name -> write(joinpath(folder, "server", "$name.gl"), "const VERSION_OF_$name = 1\n"), BLOCK_FILES)
-    write(joinpath(folder, "server", "Small.gl"), text)
-    return folder
-end
-
 "The number of things in the program of a branch, or `nothing` without the branch, or without a store."
 function count_branch_things(store, branch)
     isfile(joinpath(store, "store.sqlite")) || return nothing

@@ -21,12 +21,13 @@ mutable struct ProgramVersion
     renamed::Vector{String}                  # the long numbers of the things with another name than in `base`, such as a struct or a field
     table::Int                               # the place of the table that the version left behind, or 0
     last_use::Int                            # the number of changes of the program when the last change to the version was complete, or `NEVER_USED`. The version of the file starts with 0
+    is_compared::Bool                        # false when a struct of the file has other fields: then the version has only its `structs`, because the program can not change to it
 end
 
 const NEVER_USED = 0 - 1
 
 function make_program_version(program::Int, base::Int)
-    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], String[], 0, base == 0 ? 0 : NEVER_USED)
+    return ProgramVersion(program, base, Int[], make_number_map(), make_number_map(), String[], String[], String[], 0, base == 0 ? 0 : NEVER_USED, base == 0)
 end
 
 function copy_number_map(map::NumberMap)
@@ -75,17 +76,27 @@ function prepare_version!(new_code::NewCode, program::Int)::Int
     return length(new_code.versions)
 end
 
-# Find the differences between the version of now and the newest one.
+# Find the differences between the version of now and the newest one. A struct with other fields refuses the version, and its readers can be much of the program. So the structs come first, and nothing else
+# is compared after a refusal.
 function compare_version!(new_code::NewCode, place::Int)
     version = new_code.versions[place]
     base = version.base
     version.states = copy_states(new_code, base)
-    use_version!(new_code, place)
-    use_version!(new_code, base)
-    old_bound = new_code.open.bound
-    use_version!(new_code, place)
+    old_bound = open_compared_version!(new_code, place)
     bound = new_code.open.bound
-    walk = walk_changed_answers!(old_bound, bound, list_changed_states(old_bound, bound), new_code.readers)
+    questions = list_changed_states(new_code.written, old_bound, bound)
+    for type in list_edited_structs(old_bound, bound, questions, new_code.readers)
+        push!(version.structs, get_text(bound.program.names, type))
+    end
+    if find_field_change!(new_code, place) != ""
+        return
+    end
+    # The search for a refusal can open other versions, and then the compiler forgets these two.
+    old_bound = open_compared_version!(new_code, place)
+    bound = new_code.open.bound
+    version.is_compared = true
+    version.structs = String[]
+    walk = walk_changed_answers!(old_bound, bound, questions, new_code.readers)
     for slot in walk.scoped
         push!(version.scoped, get_text(bound.program.names, slot))
     end
@@ -153,6 +164,15 @@ function compare_version!(new_code::NewCode, place::Int)
     end
     version.numbers = set.numbers
     version.codes = set.codes
+end
+
+# Let the compiler work on a version, and return the program of the version that it was compared with.
+function open_compared_version!(new_code::NewCode, place::Int)
+    use_version!(new_code, place)
+    use_version!(new_code, new_code.versions[place].base)
+    old_bound = new_code.open.bound
+    use_version!(new_code, place)
+    return old_bound
 end
 
 # The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away, and about the
@@ -329,33 +349,80 @@ end
 
 # -------------------------------------------------------------------------------------------------------------- the states that a version does not share
 
+# The questions with a state from each check that an edit of this process wrote. The store has no quick way from a check to its states, because each edit would pay for it: the search reads the states of all
+# questions. A `collect` can move a state to another check, so the lists go away then.
+mutable struct WrittenStates
+    places::NumberMap                        # the place in `questions` of the number of a check
+    questions::Vector{Vector{Int}}           # the numbers of the questions in the store
+    collect_count::Int                       # the number of collects of the store when the edits wrote
+end
+
+function make_written_states()
+    return WrittenStates(make_number_map(), Vector{Int}[], 0)
+end
+
+# Keep the states that an edit wrote for its program, which has the number `number` in the store. The edit is complete.
+function keep_written_states!(written::WrittenStates, link::ProgramStore, number::Int)
+    if written.collect_count != link.collect_count
+        written.places = make_number_map()
+        written.questions = Vector{Int}[]
+        written.collect_count = link.collect_count
+    end
+    questions = Int[]
+    for place in 2:4:length(link.written_states)
+        push!(questions, link.written_states[place])
+    end
+    push!(written.questions, questions)
+    set_value!(written.places, find_check(link.store, number), length(written.questions))
+    return
+end
+
 # The questions whose state can be another one in the second of two checked programs. A state counts in one of them and not in the other one only in a piece of a line of checks that the other one does not
 # share.
-function list_changed_states(old_bound::BoundProgram, bound::BoundProgram)
-    store = bound.program.store.store
+function list_changed_states(written::WrittenStates, old_bound::BoundProgram, bound::BoundProgram)
+    link = bound.program.store
     old_line = old_bound.program.store.check_line
     line = bound.program.store.check_line
     questions = Int[]
     for index in 1:length(old_line.lines)
-        add_line_states!(questions, store, old_line.lines[index], find_shared_last_number(line, old_line.lines[index]), old_line.last_numbers[index])
+        add_line_states!(questions, written, link, old_line.lines[index], find_shared_last_number(line, old_line.lines[index]), old_line.last_numbers[index])
     end
     for index in 1:length(line.lines)
-        add_line_states!(questions, store, line.lines[index], find_shared_last_number(old_line, line.lines[index]), line.last_numbers[index])
+        add_line_states!(questions, written, link, line.lines[index], find_shared_last_number(old_line, line.lines[index]), line.last_numbers[index])
     end
     return questions
 end
 
 # Add the questions with a state from the checks of a line after `first` and up to `last`.
-function add_line_states!(questions::Vector{Int}, store::Store, line::Int, first::Int, last::Int)
+function add_line_states!(questions::Vector{Int}, written::WrittenStates, link::ProgramStore, line::Int, first::Int, last::Int)
     if last <= first
         return
     end
-    statement = prepare_statement(store.database, "SELECT question FROM states WHERE line = ? AND check_number > ? AND check_number <= ?")
+    places = Int[]
+    if written.collect_count == link.collect_count
+        for check in read_line_numbers(link.store, "SELECT number FROM checks WHERE line = ? AND number > ? AND number <= ?", line, first, last)
+            push!(places, find_value(written.places, check))
+        end
+    end
+    if length(places) == 0 || has_number(places, 0)
+        for question in read_line_numbers(link.store, "SELECT question FROM states WHERE line = ? AND check_number > ? AND check_number <= ?", line, first, last)
+            push!(questions, question)
+        end
+        return
+    end
+    for place in places
+        for question in written.questions[place]
+            push!(questions, question)
+        end
+    end
+end
+
+function read_line_numbers(store::Store, query::String, line::Int, first::Int, last::Int)
+    statement = prepare_statement(store.database, query)
     bind_number!(statement, 1, line)
     bind_number!(statement, 2, first)
     bind_number!(statement, 3, last)
-    for question in take_numbers!(statement)
-        push!(questions, question)
-    end
+    numbers = take_numbers!(statement)
     ccall((:sqlite3_finalize, SQLITE), Int32, (Int,), statement)
+    return numbers
 end

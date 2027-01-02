@@ -119,6 +119,7 @@ server/Llvm.gl
 server/CodeBlock.gl
 server/CallTable.gl
 server/FrameSizes.gl
+server/SeedBlocks.gl
 server/Code.gl
 server/LateCode.gl
 server/WaitingCalls.gl

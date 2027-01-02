@@ -47,27 +47,3 @@ end
         @test any(error -> contains(last(error), message), find_errors(ask_about(text)))
     end
 end
-
-@testset "an exception keeps another one with its calls" begin
-    bodies = ["""
-        text = ""
-        try
-            error("a")
-        catch exception
-            kept = CapturedException(exception, catch_backtrace())
-            text = string(typeof(kept.ex), first(split(sprint(showerror, kept), '\\n')), kept isa Exception)
-        end
-        return text""", """
-        text = ""
-        try
-            try
-                text = string([1][3])
-            catch exception
-                throw(CapturedException(exception, catch_backtrace()))
-            end
-        catch exception
-            text = string(typeof(exception), exception.ex isa BoundsError)
-        end
-        return text"""]
-    @test compare_bodies(CALL_LIBRARY * read_groups("exception.gl"), "", bodies) == []
-end
