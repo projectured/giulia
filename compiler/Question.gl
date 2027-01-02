@@ -1191,6 +1191,9 @@ function has_thing(program::Program, number::Int)
     return ask(program, ASK_NAME_ROLE, number) != ""
 end
 
+# The names of the compiler with which a program changes itself, with a space around each one. One command brings them all, because such a program needs more than one of them.
+const NAMES_OF_A_CHANGE = " edit_program ProgramEdit EditException change_program ChangeException get_program_version build_program BuildException "
+
 # Say that a name does not mean what a use needs. `start` starts the message about a name that nothing has.
 function describe_missing_thing(program::Program, name::Int, start::String, role::String)
     requires(name >= 1 && name <= length(program.names.texts))
@@ -1203,6 +1206,8 @@ function describe_missing_thing(program::Program, name::Int, start::String, role
         return combine_texts([start, text, "; `giulia merge giulia-parser <branch> --only ", text, " --with-used` brings it into a branch"])
     elseif text == "run_code"
         return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only run_code parse_code --with-used` brings it into a branch"])
+    elseif find_part(NAMES_OF_A_CHANGE, combine_texts([" ", text, " "]), 1) != 0
+        return combine_texts([start, text, "; `giulia merge giulia-compiler <branch> --only", NAMES_OF_A_CHANGE, "--with-used` brings it into a branch"])
     elseif is_matrix_form_name(name)
         return combine_texts([start, text, "; a matrix from values, as `[a b; c d]` and `[f(r, c) for r in rows, c in columns]`, needs the group `library/matrix.gl` of the library"])
     elseif is_open_parse_name(name)
