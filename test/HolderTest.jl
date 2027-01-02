@@ -666,8 +666,8 @@ end
         end
     end
 
-    @testset "the next holder of a `test` request gets SIGKILL before a system call, alone or with the request, and the agent gets one answer" begin
-        for (partner, step) in (NO_PARTNER => 2, PARTNER_AFTER => 3)
+    @testset "the next holder of a `test` request gets SIGKILL before a system call, alone or with the request, also when the request makes a process then, and the agent gets one answer" begin
+        for (partner, step) in (NO_PARTNER => 2, PARTNER_AFTER => 3, PARTNER_IN_FORK => 8)
             (; counts, differences) = check_kills("test"; step, partner)
             @test differences == String[]
             @test counts["kills"] > 0 && haskey(counts, partner == NO_PARTNER ? "a good answer" : "the fault")
