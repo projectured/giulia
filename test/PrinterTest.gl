@@ -639,6 +639,22 @@ function test_printer_breaks_each_long_line()
     return print_text(make_long_text()) == make_broken_text()
 end
 
+# The left value of each `+` has all values before it. A print of each one in one line, to see that it does not fit, needs many seconds for this sum, and a test has one second.
+function test_printer_breaks_a_sum_of_7680_calls()
+    values = String[]
+    for index in 1:7680
+        push!(values, "f(x)")
+    end
+    made = print_text(combine_texts(["function f(x::Int)\n    return ", join_texts(values, " + "), "\nend"]))
+    # Each line has room for 12 calls.
+    line = join_texts(["f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)", "f(x)"], " + ")
+    lines = String[]
+    for index in 1:640
+        push!(lines, line)
+    end
+    return made == combine_texts(["function f(x::Int)\n    return ", join_texts(lines, " +\n           "), "\nend\n"])
+end
+
 function test_printer_moves_a_comment_behind_end_into_the_block()
     return print_text("function f(a::Int)\n if a == 1 # one\n else return 2 # two\n end # three\n return 0\nend") ==
            "function f(a::Int)\n    if a == 1                                # one\n    else\n        return 2                             # two\n        # three\n    end\n    return 0\nend\n"
