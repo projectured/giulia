@@ -246,7 +246,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         @test sort!(reduce(vcat, parts)) == sort(TEST_FILES)
         # Each part with one of these files makes the store.
         store_files = filter(uses_prepared_store, TEST_FILES)
-        @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ProgramEditTest", "ProgramChangeTest", "ProgramQuestionTest", "ReachedErrorTest", "FirstCallTest", "MadeTypeChangeTest", "FieldNameChangeTest", "StructChangeTest", "ProgramBuildTest", "ChangeItselfTest", "RunCodeTest", "RunCodeStoreTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
+        @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ProgramEditTest", "ProgramChangeTest", "ProgramQuestionTest", "ReachedErrorTest", "FirstCallTest", "MadeTypeChangeTest", "FieldNameChangeTest", "ClosureChangeTest", "StructChangeTest", "ProgramBuildTest", "ChangeItselfTest", "RunCodeTest", "RunCodeStoreTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
                                          "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
         # The other store has two files, and the file that checks its merge does not need it.
         @test issetequal(filter(uses_merge_store, TEST_FILES), ["RunCodeBuildTest", "NewValueTest"]) && !uses_prepared_store("RunCodeBuildTest") && !uses_prepared_store("NewValueTest")

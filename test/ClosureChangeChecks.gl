@@ -1,0 +1,66 @@
+# Checks of closures in a program that changes itself. The program is `ChangingProgram.gl`, with the functions of `ChangeChecks.gl`. `ClosureChangeTest.jl` builds the program, and `run_closure_checks` runs each
+# check in a copy of the process.
+
+@noinline function call_closure(call::Any)::String
+    return call()::String
+end
+
+@noinline function keep_closures!(kept::Vector{Any}, count::Int)
+    push!(kept, () -> "no variable")
+    push!(kept, () -> string("count ", count))
+    return
+end
+
+const ONE_CLOSURE_LESS = """
+@noinline function keep_closures!(kept::Vector{Any}, count::Int)
+    push!(kept, () -> string("new count ", count))
+    return
+end
+"""
+
+const NO_CLOSURE = """
+@noinline function keep_closures!(kept::Vector{Any}, count::Int)
+    push!(kept, count)
+    return
+end
+"""
+
+@noinline function call_closures(kept::Vector{Any})::String
+    text = ""
+    for call in kept
+        text = string(text, text == "" ? "" : ", ", call isa Int ? string(call) : call_closure(call))
+    end
+    return text
+end
+
+# An edit takes a closure out of a function that stays. The closures that live keep the code of their version, and the next change can go back to this version.
+@noinline function check_closures_after_edit(text::String, added::String)::Bool
+    kept = Any[]
+    keep_closures!(kept, 5)
+    check_text(call_closures(kept), "no variable, count 5")
+    first = get_first_version()
+    version = make_version(text)
+    for round in 1:2
+        change_and_check(version)
+        check_text(call_closures(kept), "no variable, count 5")
+        change_and_check(first)
+        check_text(call_closures(kept), "no variable, count 5")
+    end
+    change_and_check(version)
+    keep_closures!(kept, 6)
+    return check_text(call_closures(kept), string("no variable, count 5, ", added))
+end
+
+function check_edit_with_one_closure_less()
+    return check_closures_after_edit(ONE_CLOSURE_LESS, "new count 6")
+end
+
+function check_edit_without_closures()
+    return check_closures_after_edit(NO_CLOSURE, "6")
+end
+
+const CLOSURE_CHECKS = Any[check_edit_with_one_closure_less, check_edit_without_closures]
+
+function run_closure_checks()
+    run_checks(CLOSURE_CHECKS)
+end

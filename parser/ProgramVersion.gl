@@ -175,10 +175,10 @@ function open_compared_version!(new_code::NewCode, place::Int)
     return old_bound
 end
 
-# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct or a function that an edit took away, and about the
-# call of a type with a count of values that no constructor takes any more.
+# The code of a slot in a program, or "" when the program does not have the slot. The compiler can have an answer about a slot that names a struct, a function or a closure that an edit took away, and about
+# the call of a type with a count of values that no constructor takes any more.
 function find_slot_code!(program::Program, slot::Int)::String
-    if !has_slot_things!(program, slot) || lacks_constructor!(program, slot)
+    if is_gone_slot!(program, slot)
         return ""
     end
     return find_direct_text!(program, slot)
@@ -195,7 +195,7 @@ end
 
 # Whether a program has a slot, and an error stops it. A slot that an edit took away has no error.
 function is_stopped_slot(bound::BoundProgram, slot::Int)::Bool
-    if !has_slot_things!(bound.program, slot) || lacks_constructor!(bound.program, slot)
+    if is_gone_slot!(bound.program, slot)
         return false
     end
     for definition in list_error_slots(bound, make_error_steps(), slot)
@@ -221,6 +221,21 @@ function find_stop_of_process(bound::BoundProgram)::StopOfFunction
         end
     end
     return StopOfFunction("", ShownError[])
+end
+
+# Whether a slot names something that a program does not have.
+function is_gone_slot!(program::Program, slot::Int)::Bool
+    return !has_slot_things!(program, slot) || names_gone_closure!(program, slot) || lacks_constructor!(program, slot)
+end
+
+# Whether the method of a closure in the name of a slot has fewer closures now. The slot is one whose methods the program has.
+function names_gone_closure!(program::Program, slot::Int)::Bool
+    for closure in list_name_closures(get_text(program.names, slot))
+        if !has_function(program, get_number!(program.names, closure))
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a slot is the entry for the call of a type, such as `called Label(Any)`, and the list of the calls of the type does not have it.
