@@ -155,7 +155,7 @@ Leia has two letters less than the old name, and `.leia` has two letters more th
 | the marks of 8 bytes in an executable | Zeros fill the place: `giulia:1` becomes `leia:001`, and `giulia:s` becomes `leia:00s`. |
 | comments and drawings in columns | Lines that had a part in one column still have it in one column. A column moves only when a line has no room. |
 | `library/hash` | The script computes it again. It stops when the old hash does not fit, as after a merge with a conflict in this file. |
-| the last three bytes of the name of a group | The compiler cut them in `Edit.gl` and `Load.gl`. A commit before the script gives the ending one constant, and no code counts its bytes. |
+| the last three bytes of the name of a group | The compiler cut them in `Edit.gl`, `Load.gl` and `ShownText.gl`. Two commits before the script give the ending one constant, and no code counts its bytes. `LoadTest` and `SaveTest` found the place in `ShownText.gl`, and only with the new ending: two groups with one name have a number before the ending. |
 | `[gj]l` in two patterns of `test/Workers.jl` | The same commit writes both endings. |
 | `seed/code` | It is no text, so the script does not change it. It needs a new build. |
 
