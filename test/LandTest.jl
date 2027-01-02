@@ -581,6 +581,115 @@ end
     end
 end
 
+"""
+What a script of the night prints, and whether it passes. `runs` are the states of the runs of the tests with their branches, `jobs` the jobs of a run of the night, and `files` the names of its files. Without
+`has_answer`, GitHub gives no answer. The program `sleep` ends at once and prints a line, and after `land_minutes` of them no land runs. The program `gh` also keeps the text of an issue in the file `issue`.
+"""
+function run_night_script(script, arguments...; runs = [], jobs = [], files = [], parts = [], has_answer = true, land_minutes = 1000)
+    mktempdir() do folder
+        write_list(name, items) = write(joinpath(folder, name), "[$(join(items, ", "))]")
+        write_list("runs", ["""{"status": "$status", "headBranch": "$branch"}""" for (status, branch) in runs])
+        write(joinpath(folder, "nights"), """[{"databaseId": 1, "headSha": "good"}]""")
+        write(joinpath(folder, "jobs"), """{"jobs": [$(join(jobs, ", "))]}""")
+        write(joinpath(folder, "artifacts"), """{"artifacts": [$(join(("{\"name\": \"$file\"}" for file in files), ", "))]}""")
+        write(joinpath(folder, "output.txt"), "seed 5: a difference\n")
+        write(joinpath(folder, "gh"), """
+            #!/bin/bash
+            [ $has_answer = true ] || exit 1
+            [ "\$(cat $folder/minutes 2> /dev/null | wc -l)" -lt $land_minutes ] || echo "[]" > $folder/runs
+            case "\$*" in
+              "run list"*tests.yml*) file=runs ;;
+              "run list"*) file=nights ;;
+              *"/jobs?"*) file=jobs ;;
+              *"/artifacts?"*) file=artifacts ;;
+              "issue create"*) while [ "\$1" != --body-file ]; do shift; done; cat "\$2"; exit ;;
+              "issue list"*) echo "[]"; exit ;;
+              *) exit ;;
+            esac
+            while [ "\$1" != --jq ]; do shift; done
+            jq -rc "\$2" $folder/\$file
+            """)
+        write(joinpath(folder, "sleep"), "#!/bin/bash\necho \"\$1\" >> $folder/minutes\n")
+        chmod.(joinpath.(folder, ["gh", "sleep"]), 0o755)
+        output = IOBuffer()
+        command = addenv(`$(joinpath(dirname(@__DIR__), ".github", script)) $(collect(arguments))`, "PATH" => "$folder:$(ENV["PATH"])", "GITHUB_REPOSITORY" => "a/b", "GITHUB_RUN_ID" => "7", "GITHUB_SHA" => "new",
+                         "GITHUB_SERVER_URL" => "https://example.org", "PARTS" => "[$(join(("{\"name\": \"$part\", \"kind\": \"$part\", \"skipped\": 0}" for part in parts), ", "))]")
+        process = run(pipeline(ignorestatus(Cmd(command; dir = folder)); stdout = output, stderr = output))
+        minutes = isfile(joinpath(folder, "minutes")) ? readlines(joinpath(folder, "minutes")) : String[]
+        (; text = strip(String(take!(output))), passes = success(process), minutes)
+    end
+end
+
+"A job of a night that runs. The number of a job is not its place in the list, and GitHub gives the time of a start in seconds."
+make_running_job(name, number; second = 0) = """{"name": "$name", "id": $number, "status": "in_progress", "started_at": "2027-01-02T02:17:$(lpad(second, 2, '0'))Z"}"""
+
+const LAND_RUNS = ["completed" => "queue/8-facts", "in_progress" => "queue/9-store"]
+
+@testset "a night has 4 machines beside a land, and 12 when it is alone" begin
+    keeps(part, jobs; runs = LAND_RUNS, options...) = run_night_script("share-night.sh", "keep", part; runs, jobs, options...).text
+    parts = ["part-$number" for number in 1:12]
+    # Twelve parts start in the same second, and each one sees all of them.
+    jobs = [make_running_job(part, 100 - number) for (number, part) in enumerate(parts)]
+    @test [part for part in parts if keeps(part, jobs) == "true"] == parts[9:12]
+    @test all(keeps(part, jobs; runs = ["completed" => "queue/8-facts", "in_progress" => "main", "queued" => "pull"]) == "true" for part in parts[[1, 12]])
+    # A part that starts later does not take the place of one that runs, also when its number is lower.
+    earlier = [make_running_job("early-$number", 50 + number) for number in 1:4]
+    late = make_running_job("late", 3; second = 9)
+    @test keeps("late", [late; earlier]) == "false"
+    @test keeps("late", [late; earlier[1:3]]) == "true"
+    @test all(keeps("early-$number", [late; earlier]) == "true" for number in 1:4)
+    # GitHub can show a job late, or give no answer. Then the part runs, so no check is lost.
+    @test keeps("unknown", earlier) == "true"
+    @test endswith(keeps("late", [late; earlier]; has_answer = false), "true")
+    # How many parts of the last list run at the same time, and the minutes before them.
+    wait_for_land(runs; options...) = (answer = run_night_script("share-night.sh", "wait"; runs, options...); @test all(==("60"), answer.minutes); (last(split(answer.text, '\n')), length(answer.minutes)))
+    @test wait_for_land([]) == wait_for_land(["completed" => "queue/8-facts", "in_progress" => "main"]) == ("12", 0)
+    @test wait_for_land(LAND_RUNS; land_minutes = 7) == wait_for_land(["queued" => "queue/test-facts"]; land_minutes = 7) == ("12", 7)
+    @test wait_for_land(LAND_RUNS; land_minutes = 120) == ("12", 120)
+    @test wait_for_land(LAND_RUNS) == ("4", 120)
+    @test wait_for_land(LAND_RUNS; has_answer = false) == ("12", 0)
+    @test contains(read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String), "max-parallel: 12\n")
+end
+
+@testset "a night is green only when each part has one result" begin
+    parts = ["store", "store 2", "forms"]
+    check(files...) = run_night_script("share-night.sh", "check"; parts, files)
+    rest(files...) = [found[1] for found in eachmatch(r"\"name\":\"([^\"]+)\"", run_night_script("share-night.sh", "rest"; parts, files).text)]
+    @test rest("gave back store", "causes of store 2", "causes of forms") == ["store"]
+    @test isempty(rest("causes of store", "causes of store 2", "causes of forms"))
+    @test check("causes of store", "causes of store 2", "causes of forms").passes
+    @test check("gave back store", "causes of store 2", "causes of forms", "causes of store in the last list").passes
+    # The job of a part that gave its machine back is green, so the missing result must make the night red.
+    missing = check("gave back store", "causes of store 2", "causes of forms")
+    @test !missing.passes && endswith(missing.text, "\nstore: 0 results")
+    @test endswith(check("causes of store", "causes of store 2", "causes of forms", "causes of store in the last list").text, "\nstore: 2 results")
+    @test !check("gave back store", "gave back store 2", "gave back forms").passes
+end
+
+@testset "a night stores no green work, so no land takes a part that gave its machine back as passed" begin
+    night = read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String)
+    # A run of the tests takes the green works from the files with the name `results` of all workflows.
+    @test contains(WORKFLOW, "actions/artifacts?name=results&") && contains(WORKFLOW, "\n          name: results\n")
+    steps = split(night, r"\n      - ")
+    files = [match(r"\n          name: (.*)", step)[1] => match(r"\n        if: (.*)", step)[1] for step in steps if startswith(step, "uses: actions/upload-artifact@")]
+    @test first.(files) == ["gave back \${{ env.JOB }}", "causes of \${{ env.JOB }}", "julia-tests"]
+    @test !contains(night, "choose-works.jl") && !contains(night, "results.tsv")
+    # Only a part that made its rounds has the file that counts as its result.
+    @test last(files[2]) == "\${{ !cancelled() && steps.rounds.outcome != 'skipped' }}"
+    rounds = only(step for step in steps if contains(step, "\n        id: rounds\n"))
+    @test contains(rounds, "\n        if: \${{ steps.machine.outputs.keeps != 'false' }}\n")
+end
+
+@testset "a part that gave its machine back did not pass in this night" begin
+    make_job(name, conclusion, rounds) = """{"name": "$name", "conclusion": "$conclusion", "steps": [{"name": "The rounds", "conclusion": "$rounds"}]}"""
+    gone, second = make_job("store", "success", "skipped"), make_job("store 2", "success", "success")
+    has_good_night(jobs...) = contains(run_night_script("report-night-fault.sh", "store", "output.txt", "store"; jobs).text, "The commits after the last run on `main` that passed all jobs of this kind")
+    @test has_good_night(make_job("store", "success", "success"), second)
+    @test !has_good_night(gone, second)
+    @test has_good_night(gone, second, make_job("store in the last list", "success", "success"))
+    @test !has_good_night(gone, second, make_job("store in the last list", "failure", "failure"))
+end
+
 @testset "a night has the tests of Julia, and a run by hand has them only by their name" begin
     plan = match(r"^ +has_julia_tests=true.*?GITHUB_OUTPUT\"$"ms, read(joinpath(dirname(@__DIR__), ".github", "workflows", "night.yml"), String)).match
     # The jobs of a run, and whether it has the tests of Julia. `night` is the number of an earlier night run of the day.
