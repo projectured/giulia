@@ -8584,8 +8584,8 @@ from by default". The question was where a program that wrote its own executable
 - **The name of the branch of the file is allowed as `branch`** (a proposal of the assistant). The name of each other branch that is there is refused, as in decision 349.
 - **A stopped edit gives the branch its program from before.** Only a branch that the edit made goes away.
 - **It counts for each branch,** also for one that a person made and built with `giulia build`. The words of the user name no exception.
-- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), and the branches of the four runs, of an edit of a person and of a file
-  from `main`, before and after an edit of a person there, in [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl).
+- **Shown by:** "the branch of a program" in [ProgramEditTest.jl](../../test/ProgramEditTest.jl), `check_branch_of_file` in [ChangeChecks.gl](../../test/ChangeChecks.gl), the branches of the four runs in
+  [ProgramBuildTest.jl](../../test/ProgramBuildTest.jl), and the branches after an edit of a person and of a file from `main`, before and after an edit of a person there, in [ProgramBranchTest.jl](../../test/ProgramBranchTest.jl).
 
 ## 374. A method can take an argument apart, as in `add((a, b)) = a + b`
 
