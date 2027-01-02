@@ -411,7 +411,7 @@ function checkbounds₈₃₂₈(::Type{Bool}, items::A, place::Int)::Bool where
 end
 
 function checkbounds₈₃₂₈(::Type{Bool}, items::A, places::P)::Bool where {A<:AbstractVector,
-        P<:AbstractVector{Int}}
+        I<:Union{Int,OtherInteger}, P<:AbstractVector{I}}
     for place in places
         if place < 1 || place > length(items)
             return false
@@ -429,7 +429,7 @@ function checkbounds₈₃₂₈(items::A, place::Int)::Nothing where {A<:Abstra
 end
 
 function checkbounds₈₃₂₈(items::A, places::P)::Nothing where {A<:AbstractVector,
-        P<:AbstractVector{Int}}
+        I<:Union{Int,OtherInteger}, P<:AbstractVector{I}}
     if !checkbounds(Bool, items, places)
         throw(BoundsError(items, (get_named_places(places),)))
     end
@@ -479,18 +479,18 @@ end
 
 # The items at the places of a list, as `items[[1, 3, 3]]`.
 function Base.getindex(items::A, places::P)::Vector{T} where {T, A<:AbstractVector{T},
-        P<:AbstractVector{Int}}
+        I<:Union{Int,OtherInteger}, P<:AbstractVector{I}}
     checkbounds(items, places)
     return copy_places(items, places)
 end
 
 function copy_places₇₂₁₈(items::A, places::P)::Vector{T} where {T, A<:AbstractVector{T},
-        P<:AbstractVector{Int}}
+        I<:Union{Int,OtherInteger}, P<:AbstractVector{I}}
     result = Vector{T}(undef, length(places)::Int)
     index = 0
     for place in places
         index = index + 1
-        result[index] = items[place]
+        result[index] = items[Int(place)]
     end
     return result
 end

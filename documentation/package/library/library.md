@@ -118,7 +118,7 @@ it, how a person or an agent adds a function, and what shows that a function giv
 | | `range` | the start, the stop, the step and the length, each an `Int` or a `Float64`. The start and the stop can be other small whole numbers |
 | [library/range.gl](../../../library/library/range.gl) | `eachindex(items)` | each list and each tuple, and a text or a part of a text |
 | | `items[range]` | each list, a text, and a part of a text |
-| | `items[places]` | each list, with a list of places of the type `Int` |
+| | `items[places]` | each list, with a list of places of a type of whole numbers, such as `Int` or `UInt32` |
 | | `splice!` | a `Vector`, and a place or a range, alone or with the items that come there |
 | | `checkbounds` | each list or a text, and a place or a list of places; with `Bool` before them it gives an answer and throws nothing |
 | [library/generator.gl](../../../library/library/generator.gl) | `iterate`, `collect`, `first`, `last`, `only`, `in`, `isempty`, `any`, `all`, `count`, `unique`, `Set`, `Dict` | [a rule without brackets](#the-rules-without-brackets), such as `(f(x) for x in items if test(x))`, and each other collection of `library/iterator.gl`, such as `take(items, 3)` |

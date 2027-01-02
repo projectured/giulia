@@ -28,7 +28,7 @@ const MAINTAINS_FORM = "write what each value of a struct keeps as `maintains(Li
 const PRECOMPILE_FORM = "write the types for which a method has a code of its own as `precompile(peek, (Cell{Int},))`: the function, and the types in parentheses with a `,` after a single one"
 const RESTRICTIONS_FORM = "write a set of restrictions as `const Algorithm = restrictions(!outside_effect, exact_types)`, with words of the language and names of other sets"
 const SCOPED_VALUE_FORM = "write a scoped value as `const NAME = ScopedValue(value)` or `const NAME = ScopedValue{Type}(value)`"
-const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
+const CHARACTER_FORM = "a character has the form `'a'`, with one letter, with one of `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `` \\` `` and `\\\$`, or with its number, as `\\x41` or `\\u00e9`"
 const SYMBOL_FORM = "a symbol has the form `:name`, `:+` or `:(=)`, or `Symbol(text)` for each other text"
 const DESCRIPTION_FORM = "a text stands only above a function, a struct, a type, a constant or a field, and it holds no value: write `\\\$` for the sign"
 const MARK_FORM = "write `@inline` or `@inbounds` right before a method, a statement, a call or another operation, in the same line, and only one of them"
@@ -48,7 +48,7 @@ const NAMED_TUPLE_FORM = "each part of a tuple with names has a name, as in `(wi
 const NAME_FROM_VALUE_FORM = "`=>` in a tuple with names is not in the language yet; write each part, as in `(width = 3, height = 4)`"
 const LIST_OF_NAMES_FORM = "write a list of names behind a `;`, as in `(; width = 3, options...)`"
 const C_CALL_FORM = "write a call of C as `ccall((:name, LIBRARY), Result, (Type,), value)`, where LIBRARY is a constant"
-const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
+const TEXT_FORM = "a text has the form `\"…\"` or `\"\"\"…\"\"\"`, with `\\n`, `\\t`, `\\r`, `\\e`, `\\a`, `\\b`, `\\f`, `\\v`, `\\\\`, `\\'`, `\\\"`, `` \\` ``, `\\\$`, `\\x41` and `\\u00e9` as the only signs that start with `\\`, and without the character 0"
 const TEXT_VALUE_FORM = "write `\\\$` for the sign, or `\$name` or `\$(value)` for a value"
 const TEXT_NAME_FORM = "write `\$(name)` when another letter, a digit, a `!` or a sign such as `→` follows the name directly"
 const TEXT_CODE_FORM = "`\$(…)` holds one value"
@@ -684,11 +684,18 @@ function parse_marked_value!(parser::Parser)::Node
     name = take_token!(parser)
     next = parser.tokens[parser.place]
     if is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+        place = parser.place
+        kept_count = parser.kept_count
         arguments = parse_arguments!(parser)
         if length(arguments) != 1
             return finish_other(parser, start, MARK_FORM)
         end
         value = arguments[1]
+        if !parser.has_fault && (value.kind == NODE_ASSIGNMENT || value.kind == NODE_KEYWORD || value.kind == NODE_OTHER && get_text(parser.names, value.name) == ASSIGNMENT_FORM)
+            # `@inbounds(items[1] = 2)` is `@inbounds (items[1] = 2)`, because the parentheses of a macro hold an expression and no keyword.
+            go_back!(parser, place, kept_count)
+            value = parse_parentheses!(parser)
+        end
     elseif next.first == name.last + 1
         skip_statement!(parser)
         return finish_other(parser, start, MARK_FORM)
@@ -697,7 +704,7 @@ function parse_marked_value!(parser::Parser)::Node
     end
     if value.kind == NODE_OTHER
         return value
-    elseif !can_follow_mark(parser.text, value) || value.kind == NODE_ASSIGNMENT && is_sign(next, NAME_LEFT_PARENTHESIS) && next.first == name.last + 1
+    elseif !can_follow_mark(parser.text, value)
         return finish_other(parser, start, MARK_FORM)
     end
     value.first = start.first
@@ -2077,9 +2084,13 @@ function parse_prefix!(parser::Parser)::Node
         # `+` alone is the function, as in `reduce(+, items)`.
         return finish_node(parser, start, NODE_NAME, start.name, Node[])
     elseif start.name == NAME_MINUS || start.name == NAME_PLUS
-        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) == 10) && is_adjacent(parser) && !has_sign_before_value(parser)
+        # As in Julia, `+0x1f` is a number, and `-0x1f` is the minus before one.
+        is_based = next.kind == TOKEN_OTHER_NUMBER && get_base(parser.text, next.first) != 10
+        if (next.kind == TOKEN_INTEGER || next.kind == TOKEN_OTHER_NUMBER && (!is_based || start.name == NAME_PLUS)) && is_adjacent(parser) && !has_sign_before_value(parser)
             take_token!(parser)
-            if next.kind == TOKEN_OTHER_NUMBER
+            if is_based
+                return parse_value_types!(parser, start, parse_product!(parser, start, make_based_number(parser, start, next)))
+            elseif next.kind == TOKEN_OTHER_NUMBER
                 return parse_value_types!(parser, start, parse_product!(parser, start, make_float(parser, start)))
             end
             return parse_value_types!(parser, start, parse_product!(parser, start, make_integer(parser, start)))
@@ -3371,7 +3382,7 @@ function parse_value!(parser::Parser)::Node
     elseif start.kind == TOKEN_OTHER_NUMBER
         take_token!(parser)
         if get_base(parser.text, start.first) != 10
-            return parse_product!(parser, start, make_based_number(parser, start))
+            return parse_product!(parser, start, make_based_number(parser, start, start))
         end
         return parse_product!(parser, start, make_float(parser, start))
     elseif start.kind == TOKEN_TEXT
@@ -4094,25 +4105,25 @@ function make_integer(parser::Parser, start::Token)
     return node
 end
 
-# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`.
-function make_based_number(parser::Parser, token::Token)
+# The number with the base 16, 8 or 2 that a token holds, such as `0x1f`. Its tree is that of `UInt8(31)`. `start` is the token, or the `+` before it.
+function make_based_number(parser::Parser, start::Token, token::Token)
     base = get_base(parser.text, token.first)
     digits = read_based_digits(parser.text, base, token.first + 2, token.last)
     width = find_number_width(base, digits)
     if length(digits) == 0 || width > 64 || base == 16 && peek_byte(parser.text, token.last + 1) == 46 && peek_byte(parser.text, token.last + 2) != 46
-        return finish_other(parser, token, NUMBER_FORM)
+        return finish_other(parser, start, NUMBER_FORM)
     end
     number = 0
     for digit in digits
         number = number * base + digit
     end
     type = get_number!(parser.names, combine_texts(["UInt", make_number_text(width)]))
-    value = finish_node(parser, token, NODE_INTEGER, number, Node[])
+    value = finish_node(parser, start, NODE_INTEGER, number, Node[])
     if number < 0
         # An `Int` holds these 64 bits only as a negative number.
-        return finish_node(parser, token, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, token, NODE_NAME, type, Node[]), value])
+        return finish_node(parser, start, NODE_CALL, NAME_REINTERPRET, [finish_node(parser, start, NODE_NAME, type, Node[]), value])
     end
-    return finish_node(parser, token, NODE_CALL, type, [value])
+    return finish_node(parser, start, NODE_CALL, type, [value])
 end
 
 # The base of a number that starts at a place with `0x`, `0o` or `0b`, or 10 for each other text.
@@ -4596,7 +4607,7 @@ function find_escaped_byte(letter::Int)
         return 11
     elseif letter == 102
         return 12
-    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39
+    elseif letter == 92 || letter == 34 || letter == 36 || letter == 39 || letter == 96
         return letter
     end
     return 0

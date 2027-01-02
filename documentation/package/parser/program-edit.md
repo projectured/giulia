@@ -70,7 +70,7 @@ Another agent can edit the branch with `giulia set` at the same time. The proces
 | `merged` | the program of the branch, when it also has edits of others, or 0 |
 | `branch` | the branch, or `""` when no edit changed anything yet |
 | `taken` | the definitions that others changed and that this version has for the first time |
-| `modified` | the functions of the process that get other machine code when the program changes to this version |
+| `modified` | the functions of the process that get other machine code when the program changes to this version. The list is empty when a struct has other fields, because the program [can not change](program-change.md#when-the-program-can-not-change) to such a version |
 
 **When both changed the same definition, the edit is refused.** The message has both texts and the number of the program of the branch, as for `giulia set`. An edit with this number as `from` starts there:
 

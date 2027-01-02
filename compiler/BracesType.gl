@@ -63,12 +63,8 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    text = ask(program, ASK_TREE, name)
-    if text == ""
-        return false
-    end
-    kind = get_byte(text, 1)
-    return (kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE) && ends_with_type_parameters(text)
+    text = ask(program, ASK_SIGNATURE, name)
+    return starts_type_definition(text) && ends_with_type_parameters(text)
 end
 
 # The type parameters that a type takes in its braces: those of its definition, and one for `Vector`.
@@ -78,7 +74,7 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    text = ask(program, ASK_TREE, name)
+    text = ask(program, ASK_SIGNATURE, name)
     return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
 end
 
@@ -184,6 +180,16 @@ end
 # Whether the name of a node can be a type: the name of a type, and the called name of a call such as `Box{T}(value)`.
 function names_type_in_tree(node::Node)
     return node.name != 0 && (node.kind == NODE_NAME || is_named_call(node) || node.kind == NODE_SUPERTYPE)
+end
+
+# Whether the name of a node can be a type that the code computes before the values of the node: `T` in `T[a, b]`, and `Vector{T}` in `Vector{T}(undef, count)`.
+function names_first_type(node::Node)
+    return node.name != 0 && (is_named_call(node) || node.kind == NODE_TYPED_ARRAY)
+end
+
+# The same for the type of `T[items...]`, which Julia computes after all values of the node.
+function names_list_type(node::Node)
+    return node.name != 0 && node.kind == NODE_LIST_ARRAY
 end
 
 # Put the types into each type of a tree. A type parameter that stands for a value in braces becomes the literal of this value, except at the place of a type.
@@ -628,15 +634,25 @@ function describe_member_below(program::Program, type::Int, place::String)::Stri
         return ""
     end
     members = get_member_types(names, type)
+    kept = Int[]
+    reasons = String[]
     for member in members
+        others = String[]
         for other in members
             if member != other && is_subtype(program, member, other)
-                return combine_texts(["write ", get_text(names, make_union_type(names, remove_member(members, member))), " in place of ", get_text(names, type), place,
-                    ", because ", get_text(names, member), " is below ", get_text(names, other)])
+                push!(others, get_text(names, other))
             end
         end
+        if length(others) == 0
+            push!(kept, member)
+        else
+            push!(reasons, combine_texts([get_text(names, member), " is below ", make_shown_list(others, " and ")]))
+        end
     end
-    return ""
+    if length(reasons) == 0
+        return ""
+    end
+    return combine_texts(["write ", get_text(names, make_union_type(names, kept)), " in place of ", get_text(names, type), place, ", because ", make_shown_list(reasons, ", and ")])
 end
 
 function remove_member(members::Vector{Int}, member::Int)
@@ -713,8 +729,8 @@ end
 # --------------------------------------------------------------------------------------------------------------- the names for a type
 
 # The type that a name for a type means, such as `Box{Any}` for `Cell` of `const Cell = Box{Any}`, or 0 for a name that means itself through other names. `outer`
-# has the names whose meaning needs this one.
-function find_type_meaning(program::Program, name::Int, type_names::Vector{Int}, outer::Vector{Int})::Int
+# has the names whose meaning needs this one, and `marks` comes from `ask_type_name_marks`.
+function find_type_meaning(program::Program, name::Int, marks::Vector{Bool}, outer::Vector{Int})::Int
     names = program.names
     meaning = ask_tree(program, name).children[1].name
     passed = copy(outer)
@@ -724,8 +740,8 @@ function find_type_meaning(program::Program, name::Int, type_names::Vector{Int},
     for other in named
         if has_number(passed, other)
             return 0
-        elseif has_number(type_names, other)
-            inner = find_type_meaning(program, other, type_names, passed)
+        elseif other <= length(marks) && marks[other]
+            inner = find_type_meaning(program, other, marks, passed)
             if inner == 0
                 return 0
             end
@@ -736,12 +752,12 @@ function find_type_meaning(program::Program, name::Int, type_names::Vector{Int},
 end
 
 # A type with the meaning of each name for a type in it. A name without a meaning stays, and its definition has the error.
-function put_type_meaning(program::Program, type::Int, type_names::Vector{Int})
+function put_type_meaning(program::Program, type::Int, marks::Vector{Bool})
     named = Int[]
     collect_named_types!(named, program.names, type)
     for name in named
-        if has_number(type_names, name)
-            meaning = find_type_meaning(program, name, type_names, Int[])
+        if name <= length(marks) && marks[name]
+            meaning = find_type_meaning(program, name, marks, Int[])
             if meaning != 0
                 type = replace_named_type(program.names, type, name, meaning)
             end
@@ -754,7 +770,22 @@ end
 function ask_type_names(program::Program)
     text = ask(program, ASK_TYPE_NAMES, NAME_MODULE)
     if program.type_names_text != text
-        program.type_names = place_beside(program, read_lines(program, text))
+        type_names = read_lines(program, text)
+        last = 0
+        for name in type_names
+            if name > last
+                last = name
+            end
+        end
+        marks = Vector{Bool}(undef, last)
+        for name in 1:last
+            marks[name] = false
+        end
+        for name in type_names
+            marks[name] = true
+        end
+        program.type_names = place_beside(program, type_names)
+        program.type_name_marks = place_beside(program, marks)
         program.type_names_text = text
     end
     # The record of an answer must not depend on what the program keeps, so each call runs the functions that read a list.
@@ -762,12 +793,19 @@ function ask_type_names(program::Program)
     return program.type_names
 end
 
+# For each name up to the last one of `ask_type_names`, whether it is in that list. A program can have thousands of names for types, and each type of each method asks for its names here. No caller
+# changes the marks.
+function ask_type_name_marks(program::Program)
+    ask_type_names(program)
+    return program.type_name_marks
+end
+
 # Put the meaning of each name for a type into the tree of a definition. The tree of the name itself keeps the type as it is written, and so does a scoped value.
 function put_type_meanings!(program::Program, tree::Node)
     if tree.kind != NODE_CONSTANT || is_computed_constant(tree)
-        type_names = ask_type_names(program)
-        if length(type_names) > 0
-            put_node_meanings!(program, tree, type_names)
+        marks = ask_type_name_marks(program)
+        if length(marks) > 0
+            put_node_meanings!(program, tree, marks)
         end
     end
 end
@@ -793,9 +831,9 @@ function put_array_type!(names::TextTable, node::Node, type::Int)
     node.children = join_nodes([called], node.children)
 end
 
-function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int})
+function put_node_meanings!(program::Program, node::Node, marks::Vector{Bool})
     if names_type_in_tree(node)
-        meaning = put_type_meaning(program, node.name, type_names)
+        meaning = put_type_meaning(program, node.name, marks)
         if !is_named_call(node) || meaning == node.name || can_call_meaning(program.names, node.name, meaning)
             node.name = meaning
         elseif is_vector_type(program.names, meaning) && node.kind == NODE_CALL
@@ -805,7 +843,7 @@ function put_node_meanings!(program::Program, node::Node, type_names::Vector{Int
         end
     end
     for child in node.children
-        put_node_meanings!(program, child, type_names)
+        put_node_meanings!(program, child, marks)
     end
 end
 
@@ -842,10 +880,10 @@ function get_method_types(program::Program, method::Int)::Vector{Int}
         end
         return types
     end
-    type_names = ask_type_names(program)
-    if length(type_names) > 0
+    marks = ask_type_name_marks(program)
+    if length(marks) > 0
         for index in 1:length(types)
-            types[index] = put_type_meaning(program, types[index], type_names)
+            types[index] = put_type_meaning(program, types[index], marks)
         end
     end
     return types

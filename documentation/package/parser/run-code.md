@@ -147,7 +147,7 @@ Only the names that a program uses have none: `Code`, `CodeException`, `parse_co
 - The prefix goes to **each** name that the files define, because a program can define any name. A list of the names that meet today is not enough.
 - A field and a variable with the name of a definition get the prefix too. So the server needs no types to write the names, and each use still finds its own definition.
 - A name of the language keeps its form, also when a file adds a method to it, as in `function Base.show(…)`. A symbol such as `:memcpy` keeps its form too.
-- A name in a text of the source, as in `"add_waiting_code!()"`, gets no prefix. So the code writes `string(nameof(add_waiting_code!))` in this place.
+- A name in a text of the source, as in `"add_waiting_code!(number, address)"`, gets no prefix. So the code writes `string(nameof(add_waiting_code!))` in this place.
 
 ## How it works
 

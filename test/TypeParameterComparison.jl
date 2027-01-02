@@ -89,7 +89,7 @@ end
 function read_compiler_type(program, text)
     reading = Compiler.read_definitions("function f(value::$text)\nend\n", program.names)
     type = reading.definitions[1].tree.children[1].children[1].children[1].name
-    return Compiler.put_type_meaning(program, type, Compiler.ask_type_names(program))
+    return Compiler.put_type_meaning(program, type, Compiler.ask_type_name_marks(program))
 end
 
 """

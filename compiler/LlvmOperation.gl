@@ -279,6 +279,8 @@ function write_equal!(writer::LlvmWriter, node::Node)
         return write_mixed_comparison!(writer, node, "eq ")
     elseif is_float_type(node.children[1].type)
         return write_plain_comparison!(writer, node, "fcmp oeq ")
+    elseif compares_written_name(node)
+        return write_name_comparison!(writer, node)
     elseif node.children[1].type != NAME_STRING
         return write_plain_comparison!(writer, node, "icmp eq ")
     end
@@ -290,10 +292,49 @@ end
 function write_not_equal!(writer::LlvmWriter, node::Node)
     if !has_two_number_types(node) && is_float_type(node.children[1].type)
         return write_plain_comparison!(writer, node, "fcmp une ")
-    elseif !has_two_number_types(node) && node.children[1].type != NAME_STRING
+    elseif !has_two_number_types(node) && node.children[1].type != NAME_STRING && !compares_written_name(node)
         return write_plain_comparison!(writer, node, "icmp ne ")
     end
     return add_value!(writer, ["xor i1 ", write_equal!(writer, node), ", true"])
+end
+
+# Whether one of the two values is a symbol in the text, such as `:size`, and the other one is a symbol that only the run knows.
+function compares_written_name(node::Node)
+    return node.children[1].type == NAME_SYMBOL && node.children[2].type == NAME_SYMBOL && (node.children[1].kind == NODE_SYMBOL) != (node.children[2].kind == NODE_SYMBOL)
+end
+
+# `name == :size`. Two symbols with one text are one record, which has the size and the bytes of the text and 8 bytes of 0 behind them. So the code compares the record with the written name, and it does not ask the run
+# process for the symbol: the first 8 bytes decide a name with up to 7 bytes, and the size too one with 8 bytes. It asks for the symbol of a longer name only when both agree.
+function write_name_comparison!(writer::LlvmWriter, node::Node)::String
+    written = node.children[1]
+    other = node.children[2]
+    if other.kind == NODE_SYMBOL
+        written = node.children[2]
+        other = node.children[1]
+    end
+    name = get_text(writer.checker.program.names, written.name)
+    symbol = write_value!(writer, other)
+    record = add_value!(writer, ["inttoptr i64 ", symbol, " to ptr"])
+    bytes = add_value!(writer, ["load i64, ptr ", add_value!(writer, ["getelementptr i8, ptr ", record, ", i64 8"])])
+    has_bytes = add_value!(writer, ["icmp eq i64 ", bytes, ", ", make_number_text(join_eight_bytes(name, 0))])
+    if ncodeunits(name) < 8
+        return has_bytes
+    end
+    size = add_value!(writer, ["load i64, ptr ", record])
+    has_size = add_value!(writer, ["icmp eq i64 ", size, ", ", make_number_text(ncodeunits(name))])
+    can_be_same = add_value!(writer, ["and i1 ", has_bytes, ", ", has_size])
+    if ncodeunits(name) == 8
+        return can_be_same
+    end
+    number = make_label_number!(writer)
+    start = writer.label
+    add_line!(writer, ["br i1 ", can_be_same, ", label %long_name", number, ", label %name_end", number])
+    add_label!(writer, "long_name", number)
+    is_same = add_value!(writer, ["icmp eq i64 ", symbol, ", ", write_symbol!(writer, name)])
+    end_label = writer.label
+    add_line!(writer, ["br label %name_end", number])
+    add_label!(writer, "name_end", number)
+    return add_value!(writer, ["phi i1 [ false, %", start, " ], [ ", is_same, ", %", end_label, " ]"])
 end
 
 function write_not!(writer::LlvmWriter, node::Node)
@@ -393,6 +434,8 @@ function write_identity!(writer::LlvmWriter, node::Node)::String
             return "true"
         end
         return "false"
+    elseif compares_written_name(node)
+        return write_name_comparison!(writer, node)
     end
     is_type = is_type_of_types(node.children[1].type) && is_type_of_types(node.children[2].type)
     if is_type && node.children[1].kind == NODE_CALL && node.children[1].name == NAME_TYPEOF && node.children[2].kind == NODE_CALL && node.children[2].name == NAME_TYPEOF

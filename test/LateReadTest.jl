@@ -347,9 +347,8 @@ end
         name_parameter(values::Union{Nothing,Vector{T}}) where {T} = @isdefined(T) ? string(T) : "none"
         open_value(value)::Any = value
         """
-    # Julia throws an `UndefVarError` at the use, and Giulia ends the run at the call.
     unguarded = "function f(values::Union{Nothing,Vector{T}}) where {T}\n    return @isdefined(T) && T === Int ? \"Int\" : string(T)\nend\nfunction use(text::String)::String\n    return f(nothing)\nend\n"
-    @test [result.text for (_, _, result) in find_differences(unguarded, ["use" => ""])] == ["the call leaves T without a type, and this place uses it"]
+    @test find_differences(unguarded, ["use" => ""]) == []
     @test compare_bodies(CALL_LIBRARY, methods, ["return string(ask_parameter([1]))", "return string(ask_parameter(nothing))", "return name_parameter([2.5])", "return name_parameter(nothing)",
                                                     "return string(ask_parameter(open_value([1])))", "return string(ask_parameter(open_value(nothing)))", "return name_parameter(open_value([2.5]))", "return name_parameter(open_value(nothing))"]) == []
 end
@@ -438,6 +437,15 @@ end
         """
     bodies = ["return string($(join(("describe_run(change_$index, $k)" for k in 0:4), ", \"; \", ")))" for index in 1:count]
     @test compare_bodies(CALL_LIBRARY, head * join(methods), bodies) == []
+end
+
+@testset "the check warns of the use of a type parameter that a call can leave without a type" begin
+    program = ask_about("struct Holder{T}\n    value::Union{Nothing,T}\nend\nstruct Entry{K,V}\n    key::K\n    value::V\nend\nget_key_type(entries::Entry{K,V}...) where {K,V} = K\nask_key_type(entries::Entry{K,V}...) where {K,V} = @isdefined(K) ? K : Int\nmake_holder() = Holder(nothing)\n")
+    @test find_errors(program) == []
+    get_warnings(slot) = read_function(program, slot).warning_messages
+    @test get_warnings("get_key_type(Vararg{Entry{#1,#2}})") == ["a call can leave K without a type, and this place uses it, so the run can stop there; `@isdefined(K)` says whether it has one"]
+    @test get_warnings("ask_key_type(Vararg{Entry{#1,#2}})") == []
+    @test get_warnings("make_holder()") == ["the values give T of Holder no type, and no braces behind Holder name it, so the run stops there"]
 end
 
 @testset "the check warns of a read of a variable that has no value on some path" begin

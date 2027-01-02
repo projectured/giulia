@@ -1490,7 +1490,7 @@ function print_parts!(printer::Printer, node::Node, is_enclosed::Bool, rest::Int
     elseif node.kind == NODE_COMMAND
         print_command!(printer, node)
     elseif node.kind == NODE_PATTERN
-        print!(printer, get_text(printer.names, node.name))
+        print_pattern!(printer, get_text(printer.names, node.name))
     elseif node.kind == NODE_FACT
         print_fact!(printer, node, rest)
     elseif node.kind == NODE_RESTRICTIONS
@@ -1702,11 +1702,11 @@ function print_call!(printer::Printer, node::Node, rest::Int)
     elseif node.name == NAME_ASSIGN
         print_dotted_assignment!(printer, node, rest)
     elseif (node.name == NAME_MINUS || node.name == NAME_PLUS) && length(node.children) == 1
-        # `-1` is a number, and `-(1)` is the minus before a number.
+        # `-1` is a number, and `-(1)` is the minus before a number. `+0x1f` is a number, and `-0x1f` is the minus before one.
         value = node.children[1]
         print_dot!(printer, node)
         print_name!(printer, node.name)
-        print_value!(printer, value, takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
+        print_value!(printer, value, node.name == NAME_PLUS && value.kind == NODE_DIGITS || is_number_with_sign(printer, value) || takes_rest(value) || value.kind == NODE_PRODUCT || value.kind == NODE_INTEGER || value.kind == NODE_FLOAT || starts_with_comparison(printer, value) || starts_with_list(printer, value), rest)
     elseif is_operation(node)
         print_operation!(printer, node, rest)
     elseif stands_before_value(node)
@@ -2131,6 +2131,8 @@ function find_long_part(printer::Printer, node::Node)::Bool
     elseif node.kind == NODE_TEXT
         written = find_note(printer, node, NOTE_TEXT)
         return has_new_line(written, 1, ncodeunits(written))
+    elseif node.kind == NODE_PATTERN
+        return find_note(printer, node, NOTE_TEXT) != ""
     end
     for child in node.children
         if is_block_value(node, child) || find_long_part(printer, child)
@@ -2351,6 +2353,14 @@ function print_written_text!(printer::Printer, written::String, indent::Int)
     else
         print_shifted_text!(printer, written, 0, false)
     end
+end
+
+# Print a pattern or the text of a change. It keeps its lines in each place, because a `\n` in it is no new line of the text.
+function print_pattern!(printer::Printer, literal::String)
+    last = find_pattern_end(literal)
+    print!(printer, get_text_part(literal, 1, 1))
+    print_written_text!(printer, get_text_part(literal, 2, last), get_line_indent(printer) + 4)
+    print!(printer, get_text_part(literal, last + 1, ncodeunits(literal)))
 end
 
 # Print a text or a part of it, with `size` spaces before each line after the first one. A line with no byte gets them only with `is_filled`: when all
@@ -2658,7 +2668,7 @@ function is_number_with_sign(printer::Printer, node::Node)
         digits = find_note(printer, node, NOTE_DIGITS)
         return node.name < 0 || digits != "" && get_byte(digits, 1) == 43
     end
-    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-")
+    return node.kind == NODE_FLOAT && is_byte_in(get_byte(get_text(printer.names, node.name), 1), "+-") || node.kind == NODE_DIGITS && get_byte(find_note(printer, node, NOTE_DIGITS), 1) == 43
 end
 
 # Whether the text of a value ends with a number and its sign, as `-1` and `a * -1`. A `-` before such a number has it in parentheses.

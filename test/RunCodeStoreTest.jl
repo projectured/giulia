@@ -13,7 +13,7 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
     # The language itself has a `show`, and the last value in a closure needs a `return`.
     "show(count)" => "! CodeException CodeException: `show(count)`: `show` needs 2 values", "x -> begin\n    y = x + 1\n    y * y\nend" => "! CodeException CodeException: `y * y`: nothing uses this value",
     "x -> begin\n    count\nend" => "! CodeException CodeException: `count`: nothing uses this value",
-    "1 + shout(count)" => "! CodeException CodeException: closure ", "begin\n    greet(string(count))\n    count = \"a\"\nend" => "! CodeException ",
+    "1 + shout(count)" => "! CodeException CodeException: closure ", "begin\n    greet(string(count))\n    1 + println(count)\nend" => "! CodeException ",
     "Shade(5)" => "! CodeException CodeException: Shade has no method; `reinterpret(Shade, number)` makes a value of this primitive type\n", "reinterpret(Shade, count)" => "! CodeException CodeException: `reinterpret` needs a number with the size of Shade, count gives Int\n",
     "make(1)" => "! MethodError MethodError: no method matching Point{Int64}(::Int64)",
     "Row((size = 2,))" => "! MissingFormError Giulia has no call of the type @NamedTuple{size::Int64} that only the run knows yet",
@@ -36,6 +36,10 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
                 @test startswith(ask(text), start) || (println(text, "\n", ask(text)); false)
                 @test ask("count + 1") == "4\n"
             end
+        end
+        @testset "a value of another type gives the variable of the code a wider type, and the program keeps its value" begin
+            @test ask("begin\n    greet(string(count))\n    count = \"a\"\nend") == "hello 3\n\"a\"\n"
+            @test ask("count + 1") == "4\n"
         end
         @testset "a function whose first call comes at the end of the stack leaves the program in work" begin
             @test (ask("count_full_stacks()"), ask("call_late(3)")) == ("10\n", "7\n")
@@ -68,11 +72,11 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
                 give(text) = @test first(send("set", "text"; input = text)) == 0
                 @test first(send("branch", "text", "main")) == 0
                 give("const COMPILER_HASH = \"another version\"\n\nfunction open_own_store()\n    return 1\nend\n\nfunction start()\n    println(open_own_store())\n    return\nend\n")
-                @test first(send("merge", "giulia-compiler", "text", "--known", "--with-used")) == 0
+                @test first(send("merge", "giulia-compiler", "text", "--known", "--with-used"; limit = 120)) == 0
                 code, answer = build()
                 @test code == 1 && contains(answer, "its compiler came in as a text, so a merge can not change it. Give the branch its text without the groups that `giulia list giulia-compiler --all` names") || (println(answer); false)
                 # A second compiler beside the first one.
-                @test first(send("merge", "giulia-compiler", "text", "--only", "open_own_store", "COMPILER_HASH", "--with-used")) == 0
+                @test first(send("merge", "giulia-compiler", "text", "--only", "open_own_store", "COMPILER_HASH", "--with-used"; limit = 120)) == 0
                 code, answer = build()
                 @test code == 1 && contains(answer, r"The other version is that of COMPILER_HASH[₀-₉]+") || (println(answer); false)
                 name = match(r"COMPILER_HASH[₀-₉]+", answer).match

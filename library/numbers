@@ -105,14 +105,17 @@ Base._find_dotted_range(Typeof {*}, 7205, Number) vj2sm3pn10
 Base._find_dotted_range(Typeof {*}, Number, 7205) xxxr1b94e8
 Base._find_dotted_range(Typeof {+}, 7205, 7205) quwpu9k1j1
 Base._find_dotted_range(Typeof {+}, 7205, Number) ucxzjz61vm
+Base._find_dotted_range(Typeof {+}, 7207{<:Union{Bool,Int,20936}}, Union{Bool,Int,20936}) lo8a1b28e1
 Base._find_dotted_range(Typeof {+}, 7207{Int}, Int) miqnco3ps1
 Base._find_dotted_range(Typeof {+}, 7209{Int,Int}, Int) ksan8ilei7
 Base._find_dotted_range(Typeof {+}, Int, 7207{Int}) poo6sy0ioi
 Base._find_dotted_range(Typeof {+}, Int, 7209{Int,Int}) u7yvurk9jo
 Base._find_dotted_range(Typeof {+}, Number, 7205) kakv1rih41
+Base._find_dotted_range(Typeof {+}, Union{Bool,Int,20936}, 7207{<:Union{Bool,Int,20936}}) ht7zvd4zp4
 Base._find_dotted_range(Typeof {-}, 7205, 7205) jgwdt8i0b8
 Base._find_dotted_range(Typeof {-}, 7205, Number) mstq6uexua
 Base._find_dotted_range(Typeof {-}, 7206{Int,Int}) usl8xa3yip
+Base._find_dotted_range(Typeof {-}, 7207{<:Union{Bool,Int,20936}}, Union{Bool,Int,20936}) tiprwyy4dj
 Base._find_dotted_range(Typeof {-}, 7207{Int}, Int) n0bl20yf1y
 Base._find_dotted_range(Typeof {-}, 7209{Int,Int}, Int) lz1z51tlds
 Base._find_dotted_range(Typeof {-}, Int, 7206{Int,Int}) hwkpv97nw8
@@ -318,7 +321,7 @@ getindex(AbstractVector) qks5m9ra14
 getindex(AbstractVector, 21026{1}) his0w378d8
 getindex(AbstractVector, 7205{Int}) x935rsiepu
 getindex(AbstractVector, 7207{<:20936}) tiq2p0e0to
-getindex(AbstractVector, AbstractVector{Int}) rsiywc4mxk
+getindex(AbstractVector, AbstractVector{<:Union{Int,20936}}) rsiywc4mxk
 getindex(AbstractVector, Typeof {:}) hc8j7883z7
 getindex(Matrix, Int) xnrhr5svgx
 getindex(Matrix, Int, Int) cm7ejhcp7k
@@ -2011,7 +2014,7 @@ zip(Any, Any, Any) in7jtsh2i4
 7217(AbstractVector) rpadf2aquw
 7217(Int) u5scqbfic3
 7218 avkhn58465
-7218(AbstractVector, AbstractVector{Int}) tdb078qmgf
+7218(AbstractVector, AbstractVector{<:Union{Int,20936}}) tdb078qmgf
 7219 nqujjerj3v
 7219(Any, Int, Int) k7ictbow7z
 7220 eu3r7yqahh
@@ -2087,6 +2090,7 @@ zip(Any, Any, Any) in7jtsh2i4
 8251 kdyhbxbh7r
 8251(String, Int) ohsskzug8e
 8252 jvgym491q6
+8252(8302{<:Union{Typeof {==},Typeof {isequal}},Char}, Union{String,7195{String}}, Int) of41lrvaxk
 8252(8572, Union{String,7195{String}}, Int) yahyg1naa4
 8252(8683{#1<:Union{String,7195{String}}}, #1, Int) vx0w7ujsic
 8252(Char, Union{String,7195{String}}, Int) powazs7tyq
@@ -2304,12 +2308,12 @@ zip(Any, Any, Any) in7jtsh2i4
 8328 oyk7zx1l0h
 8328(AbstractMatrix, Int, Int) lfliqqoh1m
 8328(AbstractMatrix, Union{Int,21026{2}}) zqaqdtb93p
-8328(AbstractVector, AbstractVector{Int}) cxtdanrn6d
+8328(AbstractVector, AbstractVector{<:Union{Int,20936}}) cxtdanrn6d
 8328(AbstractVector, Int) k8zj68m490
 8328(Type{Bool}, AbstractMatrix, 21026{2}) ymqlz082se
 8328(Type{Bool}, AbstractMatrix, Int) thozla1vcz
 8328(Type{Bool}, AbstractMatrix, Int, Int) p1pwlqz7ra
-8328(Type{Bool}, AbstractVector, AbstractVector{Int}) fff24x4zxf
+8328(Type{Bool}, AbstractVector, AbstractVector{<:Union{Int,20936}}) fff24x4zxf
 8328(Type{Bool}, AbstractVector, Int) i2pkiykyy6
 8329 t717bh470h
 8329(Number) zzupsgvqyq
@@ -5102,3 +5106,5 @@ zip(Any, Any, Any) in7jtsh2i4
 59048(Vector{Int}, Vector{Int}) mfresqqsz3
 59049 omphcsqqae
 59049(Int, Int) zilnytnfhr
+59050 dki2s93hfo
+59050(String, Char, Int, Int) nw4rvp03l2

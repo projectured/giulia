@@ -282,6 +282,26 @@ function Base._find_dotted_range(sign::typeof(-), number::Int,
     return (number - first(range)):(-step(range)):(number - last(range))
 end
 
+# A range with the step 1 and a number of any other types of whole numbers. Both ends get the type of the sum.
+function Base._find_dotted_range(sign::typeof(+), range::R,
+                                 number::N) where {T<:Union{Bool,Int,OtherInteger},
+        R<:AbstractUnitRange{T}, N<:Union{Bool,Int,OtherInteger}}
+    return (first(range) + number):(last(range) + number)
+end
+
+function Base._find_dotted_range(sign::typeof(+), number::N,
+                                 range::R) where {N<:Union{Bool,Int,OtherInteger},
+                                                  T<:Union{Bool,Int,OtherInteger},
+                                                  R<:AbstractUnitRange{T}}
+    return (number + first(range)):(number + last(range))
+end
+
+function Base._find_dotted_range(sign::typeof(-), range::R,
+                                 number::N) where {T<:Union{Bool,Int,OtherInteger},
+        R<:AbstractUnitRange{T}, N<:Union{Bool,Int,OtherInteger}}
+    return (first(range) - number):(last(range) - number)
+end
+
 function Base._find_dotted_range(sign::typeof(+), range::StepRange{Int,Int},
                                  number::Int)::StepRange{Int,Int}
     return (first(range) + number):step(range):(last(range) + number)

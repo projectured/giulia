@@ -1,5 +1,6 @@
 # `T.parameters`: the types and the values in the braces of a type, or the types of the parts of a tuple type. Stock Julia runs the same program. It has a `Core.SimpleVector` where the language has a
 # tuple, so the programs take the elements one after the other.
+# The file has also the uses of a type parameter that a call leaves without a type.
 
 load_helpers("LanguageComparison", "LanguageRun", "LanguageText", "LibraryCalls")
 
@@ -92,8 +93,49 @@ const PART_BODIES = ["return string(Box{Int}.parameters[1] === Int, Slot{Int,Str
                      "return describe_name(Val(3))", "return describe_name(Val(true))", "return string(typeof(Box(1)).parameters[1])", "return describe_parts(typeof(open_value(Slot(1, \"a\"))).parameters)",
                      "return describe_parts(typeof((1, open_value(\"a\"))).parameters)", "return describe_parts(supertype(Slot{Int,String}).parameters)"]
 
-@testset "the parameters of a type, and one of them, are those of stock Julia" begin
-    @test compare_bodies(PARAMETER_LIBRARY, LISTED_PARAMETER_TYPES, [EXACT_BODIES; OPEN_BODIES; PART_BODIES]) == []
+# The uses of a type parameter `K` that a call can leave without a type. `note` writes the order of the steps.
+const PARAMETER_USES = [
+    "return string(note(log, \"a\", 1), K, note(log, \"b\", 2))", "return note(log, \"a\", 1)::K", "return note(log, \"a\", 1) isa K", "x::K = note(log, \"a\", 1)\nreturn x", "return K[note(log, \"a\", 1)]",
+    "return length(Vector{K}(undef, note(log, \"a\", 2)))", "return length(Dict{K,Int}(note(log, \"a\", 1) => 1))", "return Pair{Int,K}(note(log, \"a\", 1), note(log, \"b\", 2))", "return K === Int", "return sizeof(K)", "return zero(K)",
+    "return Vector{K}", "note(log, \"a\", 1)\nread = () -> K\nnote(log, \"b\", 1)\nreturn 1", "note(log, \"a\", 1)\nread = () -> @isdefined(K)\nnote(log, \"b\", 1)\nreturn 1", "note(log, \"a\", 1)\nread(x) = x isa K\nreturn read(1)",
+    "return @isdefined(K) ? K : \"none\"", "if value === nothing\nreturn 0\nend\nreturn K", "try\nreturn string(K)\ncatch problem\nreturn string(\"caught \", problem isa UndefVarError)\nend", "return Kept{K}(nothing)", "return length(K[])",
+    "return [note(log, \"a\", item)::K for item in [1, 2]]", "return [item::K for item in note(log, \"a\", [1, 2])]", "return [item for item in note(log, \"a\", [1, 2]) if item isa K]", "return K[item for item in note(log, \"a\", [1, 2])]", "return K[note(log, \"a\", [1])...]", "return Int[item::K for item in note(log, \"a\", [1, 2])]",
+    "note(log, \"a\", 1)\nread = () -> K[1]\nnote(log, \"b\", 1)\nreturn 1",
+    "return convert(K, note(log, \"a\", 1))", "return note(log, \"a\", 1) + sizeof(K)", "return string(Kept(note(log, \"a\", value)))"]
+
+const LOST_PARAMETER_PROGRAM = string("""
+    struct Kept{T}
+        value::Union{Nothing,Vector{T}}
+    end
+    function note(log::Vector{String}, word::String, value::T) where {T}
+        push!(log, word)
+        return value
+    end
+    function describe_use(use::F)::String where {F}
+        log = String[]
+        try
+            return string(use(log), " ", log)
+        catch problem
+            return problem isa UndefVarError ? string("no type for ", problem.var, " of ", problem.scope, " ", log) : string(typeof(problem), " ", log)
+        end
+    end
+    """, join("function use_$index(log::Vector{String}, value::Union{Nothing,Vector{K}}) where {K}\n$body\nend\n" for (index, body) in enumerate(PARAMETER_USES)), """
+    function give_result(log::Vector{String}, value::Union{Nothing,Vector{K}})::K where {K}
+        return note(log, "a", 1)
+    end
+    give_default(log::Vector{String}, value::Union{Nothing,Vector{K}}, other = string(K)) where {K} = note(log, other, 1)
+    get_key_type(pairs::Pair{K,V}...) where {K,V} = K
+    get_other_types(pairs::Pair{K,V}...) where {K,V} = Dict{V,K}
+    """)
+
+const LOST_PARAMETER_CALLS = [[string(name, "(log, ", value, ")") for name in [["use_$index" for index in eachindex(PARAMETER_USES)]; "give_result"; "give_default"] for value in ("nothing", "[1]", "open_value(nothing)", "open_value([1])")];
+                              ["get_key_type()", "get_key_type(1 => \"a\")", "get_other_types()", "get_other_types(1 => 2.5)", "Kept(nothing)", "Kept(note(log, \"a\", nothing))", "string(Kept([1]))", "Kept(open_value(nothing))"]]
+
+# One program for both lists, because its library is the largest part of the compile. Stock Julia names the scope `local` when its optimizer moved the test of the type parameter, so the comparison
+# takes both scopes as the same.
+@testset "the parameters of a type, and the use of one without a type, are those of stock Julia" begin
+    bodies = [EXACT_BODIES; OPEN_BODIES; PART_BODIES; ["return describe_use(log -> $call)" for call in LOST_PARAMETER_CALLS]]
+    @test compare_bodies(PARAMETER_LIBRARY, LISTED_PARAMETER_TYPES * LOST_PARAMETER_PROGRAM, bodies; forget = text -> replace(text, " of local " => " of static_parameter ")) == []
 end
 
 # Stock Julia has parameters for each of these types that the language does not keep, or one that is no value of the language.

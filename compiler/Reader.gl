@@ -897,10 +897,10 @@ function has_list_form(names::TextTable, node::Node, parameters::Vector{Node})
 end
 
 # Whether the arguments of a method of `hash` are a value and a seed. In Julia, `hash(x)` calls `hash(x, seed)`, so a method with one argument gives a value two hashes. A
-# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value.
+# seed of another type is ambiguous there with the `hash(x::Any, seed::UInt)` that Julia has for each value. `UInt` is a name of `UInt64` in both languages.
 function takes_seed(arguments::Vector{Node}, count::Int)
     return count == 2 && length(arguments[1].children) == 1 && arguments[2].kind == NODE_TYPED_NAME && length(arguments[2].children) == 1 &&
-           arguments[2].children[1].kind == NODE_NAME && arguments[2].children[1].name == NAME_UINT64
+           arguments[2].children[1].kind == NODE_NAME && get_c_meaning(arguments[2].children[1].name) == NAME_UINT64
 end
 
 # A method of `convert` has a type and a value. The language gives back a value that has the type, and it changes a number, a `Bool` and a character into each other one. So a method between two
@@ -3281,6 +3281,10 @@ end
 function check_expression!(reader::PathReader, node::Node, assigned::Vector{Bool})
     if node.kind == NODE_EMPTY_ARRAY
         read_index!(reader, node)
+    elseif node.kind == NODE_CALL && node.name == NAME_COLON_TYPE && length(node.children) == 0 && !reader.reading.is_in_code
+        # As in Julia, `Colon()` is the function `:`.
+        node.kind = NODE_NAME
+        node.name = NAME_COLON
     end
     if node.kind == NODE_NAME
         check_used_name!(reader.reading, node.name, node.line)

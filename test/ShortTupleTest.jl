@@ -51,10 +51,6 @@ const TUPLE_ACTIONS = [
     "add_open" => "return v + hide(1)", "bits" => "return v & 1", "order" => "return keep(1, log) + keep(v, log)"]
 const TUPLE_VALUES = ["()", "(7,)", "(7, 8)", "(7, 8, 9)", "(size = 7,)", "(7, \"a\")"]
 
-# The calls that stop because the language does not have what Julia does there: a variable keeps its type, and a field too.
-const LIMITED_TEXT = "b is Int, part 2 of v gives String; write `b::Any = …` at its first value"
-const LIMITED_CALLS = Dict("given_6" => LIMITED_TEXT, "third_given_6" => LIMITED_TEXT, "field_6" => LIMITED_TEXT, "element_6" => LIMITED_TEXT)
-
 make_method(name, body) = "function $name(v::T, log::Vector{String}) where {T}\n$body\nend\n"
 
 # A function that calls a method with one value, and gives what the method did, and its result or its exception.
@@ -80,10 +76,7 @@ make_caller(name, call) = """
             push!(calls, "run_$(name)_$index" => "")
         end
     end
-    differences = find_differences(text, calls)
-    @test Dict(chopprefix(name, "run_") => result.text for ((name, _), _, result) in differences) == LIMITED_CALLS
-    # No `catch` takes such a stop, so it has no type of an exception.
-    @test all(((_, _, result),) -> result.outcome == Giulia.stopped && result.exception == "ErrorException", differences)
+    @test [(name, expected[2], result.text) for ((name, _), expected, result) in find_differences(text, calls)] == []
 end
 
 @testset "a run that ends with the exception of a short tuple" begin

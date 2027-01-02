@@ -61,6 +61,161 @@ function get_shown_name(bound::BoundProgram, index::Int)
     return get_exact_name(bound, index)
 end
 
+# ------------------------------------------------------------------------------------------------------------------------- the methods of a circle
+
+# A mark of `make_circle_list` in a text: the first function of the circle, whose answer keeps the methods of the circle, and the method that the message is about.
+struct CircleMark
+    first::Int
+    own::Int
+end
+
+# A text around its marks: `parts` has one text more than `marks`. A text of a program can have the letter of a mark too, so one without two known slots behind it stays in the text.
+struct MarkedText
+    parts::Vector{String}
+    marks::Vector{CircleMark}
+end
+
+function read_circle_marks(names::TextTable, text::String)
+    marked = MarkedText(String[], CircleMark[])
+    first = 1
+    place = 1
+    while place <= ncodeunits(text)
+        if has_text_at(text, place, CIRCLE_MARK)
+            reader = TextReader(text, place)
+            mark = read_circle_mark!(reader, names)
+            if mark.own != 0
+                push!(marked.parts, get_text_part(text, first, place - 1))
+                push!(marked.marks, mark)
+                place = reader.place
+                first = place
+                continue
+            end
+        end
+        place = place + 1
+    end
+    push!(marked.parts, get_text_part(text, first, ncodeunits(text)))
+    return marked
+end
+
+# The mark at the place of the reader, which then stands behind it, or one with the method 0.
+function read_circle_mark!(reader::TextReader, names::TextTable)
+    reader.place = reader.place + ncodeunits(CIRCLE_MARK)
+    first = find_number(names, read_list_part!(reader))
+    if first == 0 || !has_text_at(reader.text, reader.place, ENTRY_MARK)
+        return CircleMark(0, 0)
+    end
+    reader.place = reader.place + ncodeunits(ENTRY_MARK)
+    own = find_number(names, read_list_part!(reader))
+    if own == 0 || !has_text_at(reader.text, reader.place, LIST_END_MARK)
+        return CircleMark(0, 0)
+    end
+    reader.place = reader.place + ncodeunits(LIST_END_MARK)
+    return CircleMark(first, own)
+end
+
+# A text with a list in the place of each mark.
+function join_marked_text(marked::MarkedText, lists::Vector{String})
+    parts = [marked.parts[1]]
+    for index in 1:length(lists)
+        push!(parts, lists[index])
+        push!(parts, marked.parts[index + 1])
+    end
+    return combine_texts(parts)
+end
+
+# The methods of the circle whose first function is in a slot, from the answer that keeps them. The answer can be missing, as for `ask`.
+function read_circle_methods(program::Program, slot::Int)
+    return read_function_answer(program, ask(program, ASK_BODY, slot)).circle
+end
+
+# A text of the compiler in which each mark of a circle has its list, such as a message of `add_circle_error!`. The list has the marks of `make_short_list`.
+function write_circle_lists(program::Program, text::String)
+    if find_byte(text, get_byte(CIRCLE_MARK, 1)) == 0
+        return text
+    end
+    marked = read_circle_marks(program.names, text)
+    lists = String[]
+    for mark in marked.marks
+        texts = String[]
+        for method in read_circle_methods(program, mark.first)
+            if method != mark.own
+                push!(texts, get_text(program.names, get_written_call(program.names, method)))
+            end
+        end
+        push!(lists, make_short_list(texts, ", "))
+    end
+    return join_marked_text(marked, lists)
+end
+
+# The first methods of a circle in the order of their shown names, one more than a message names, and the count of all.
+struct ShownCircle
+    methods::Vector{Int}
+    texts::Vector{String}
+    count::Int
+end
+
+# The circles that some messages name. The errors of a circle can be thousands, and all of them name the same methods, so a list of errors sorts them one time.
+struct ShownCircles
+    places::NumberMap                        # for the first function of a circle, its place in `circles`
+    circles::Vector{ShownCircle}
+end
+
+function make_shown_circles()
+    return ShownCircles(make_number_map(), ShownCircle[])
+end
+
+function find_shown_circle!(circles::ShownCircles, bound::BoundProgram, slot::Int)::ShownCircle
+    place = find_value(circles.places, slot)
+    if place != 0
+        return circles.circles[place]
+    end
+    program = bound.program
+    find_answer!(program, get_question!(program, ASK_BODY, slot))
+    methods = read_circle_methods(program, slot)
+    circle = ShownCircle(Int[], String[], length(methods))
+    for method in methods
+        text = write_names(bound, get_text(program.names, get_written_call(program.names, method)))
+        push!(circle.methods, method)
+        push!(circle.texts, text)
+        place = length(circle.texts)
+        while place > 1 && is_before(text, circle.texts[place - 1])
+            circle.methods[place] = circle.methods[place - 1]
+            circle.texts[place] = circle.texts[place - 1]
+            place = place - 1
+        end
+        circle.methods[place] = method
+        circle.texts[place] = text
+        if length(circle.texts) > SHOWN_ENTRY_COUNT + 1
+            pop!(circle.methods)
+            pop!(circle.texts)
+        end
+    end
+    push!(circles.circles, circle)
+    set_value!(circles.places, slot, length(circles.circles))
+    return circle
+end
+
+# The same for a person: each mark of a circle has the names of its first methods and the count of the others.
+function show_circle_lists!(circles::ShownCircles, bound::BoundProgram, text::String)::String
+    if find_byte(text, get_byte(CIRCLE_MARK, 1)) == 0
+        return text
+    end
+    marked = read_circle_marks(bound.program.names, text)
+    lists = String[]
+    for mark in marked.marks
+        circle = find_shown_circle!(circles, bound, mark.first)
+        texts = String[]
+        for index in 1:length(circle.methods)
+            if circle.methods[index] != mark.own && length(texts) < SHOWN_ENTRY_COUNT
+                push!(texts, circle.texts[index])
+            end
+        end
+        # The method that the message is about is one of the circle.
+        push!(lists, join_first_entries(texts, ", ", circle.count - 1 - length(texts)))
+    end
+    return join_marked_text(marked, lists)
+end
+
 # ------------------------------------------------------------------------------------------------------------------------- the order of a union
 
 # A pair of braces in a text that gets names, from its start on. `first` is the place behind the `{`, and `commas` are the places of the commas between its parts.
@@ -185,8 +340,11 @@ function sort_shown_members!(bytes::Vector{UInt8}, braces::ShownBraces)
 end
 
 # Put names into a text with the long numbers of things, such as a message or a slot. Two `~` ask for the name with its number. The types of functions
-# get the text that a person reads.
+# get the text that a person reads, and each list without an order gets the one of the names.
 function write_names(bound::BoundProgram, text::String)::String
+    if find_byte(text, get_byte(CIRCLE_MARK, 1)) != 0
+        text = show_circle_lists!(make_shown_circles(), bound, text)
+    end
     writer = make_name_writer()
     index = 1
     while index <= ncodeunits(text)
@@ -211,7 +369,7 @@ function write_names(bound::BoundProgram, text::String)::String
             index = first + THING_NUMBER_SIZE
         end
     end
-    return show_function_types(make_text(writer.bytes))
+    return show_lists(show_function_types(make_text(writer.bytes)))
 end
 
 # The definition of a thing with names in the place of numbers. The numbers of its nodes are those of the content. In a file of git, what the text

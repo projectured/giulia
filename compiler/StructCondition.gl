@@ -13,7 +13,7 @@ function add_condition_parameters!(program::Program, tree::Node)
     end
     names = program.names
     type = tree.children[1].children[1].children[1]
-    kind = ask_tree_kind(program, type.name)
+    kind = ask_type_kind(program, type.name)
     if has_braces(names, type.name) || kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || is_primitive_definition(program, type.name) || !takes_type_parts(program, type.name)
         return
     end
@@ -60,7 +60,7 @@ function describe_condition_type(program::Program, slot::Int, type::Int)
     if has_braces(names, type)
         family = get_type_family(names, type)
     end
-    if ask_tree_kind(program, family) == NODE_ABSTRACT_TYPE
+    if ask_type_kind(program, family) == NODE_ABSTRACT_TYPE
         return combine_texts(["a `maintains` names a struct, ", text, " is an abstract type"])
     elseif is_primitive_definition(program, type)
         # `reinterpret` makes a value from each number, and no constructor could check it.
@@ -95,7 +95,7 @@ function check_maintained_reads!(checker::FunctionChecker)
     returned = checker.tree.children[3].children[1]
     kept = find_word_facts(CONDITION_SET) | get_fact_bit(FACT_SAME_RESULT)
     check_expression_facts!(checker, returned, returned.children[1], "a `maintains`", kept, list_argument_names(checker), checker.argument_types)
-    if checker.program.worker.needed == 0 && length(checker.error_nodes) == 0 && checker.obstacle == 0
+    if checker.program.worker.needed == 0 && length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         check_held_reads!(checker, returned.children[1])
     end
 end

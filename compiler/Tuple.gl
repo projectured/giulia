@@ -235,19 +235,19 @@ function add_part_type!(program::Program, layout::Layout, type::Int)::String
     names = program.names
     if is_tuple_type(names, type)
         part = ask_tuple_layout(program, type)
-        if layout.obstacle == 0
-            layout.obstacle = part.obstacle
+        if length(layout.obstacles) == 0
+            layout.obstacles = part.obstacles
         end
     elseif is_plain_or_address(names, type) || is_vector_type(names, type) || is_open_type(program, type)
         layout.has_data = layout.has_data || type != NAME_NOTHING_TYPE
         return ask_llvm_type(program, type)
-    elseif !is_function_type(names, type) && ask_tree_kind(program, type) == NODE_MUTABLE_STRUCT
+    elseif !is_function_type(names, type) && ask_type_kind(program, type) == NODE_MUTABLE_STRUCT
         layout.has_data = true
         return "ptr"
     else
         part = ask_layout(program, type)
-        if layout.obstacle == 0 && !is_layout_valid(part)
-            layout.obstacle = type
+        if length(layout.obstacles) == 0 && !is_layout_valid(part)
+            push!(layout.obstacles, type)
         end
     end
     layout.has_data = layout.has_data || part.has_data
@@ -330,9 +330,9 @@ function narrow_tuple_type(program::Program, type::Int, test::Int)::Int
     return make_tuple_type(program.names, narrowed)
 end
 
-# The type of a variable that gets values of two tuple types, or 0 when only one of them has names. Two tuples with the same count of parts join part by part. When a part
-# does not join or the counts differ, the type says only the type that all parts have, as `Tuple{Vararg{Int}}` does, or it is `Tuple`. So the type of a variable does not
-# grow without an end when a loop makes a longer tuple of its value.
+# The type of a variable that gets values of two tuple types, or 0 when only one of them has names. Two tuples with the same count of parts join part by part, so `(1, 2)` and `(2.5, 2)`
+# give `Tuple{Real,Int}`. When the counts differ, the last part of the type repeats, as in Julia: `Tuple{Int,Vararg{Int}}` for a `Tuple{Int}` and a `Tuple{Int,Int}`. So the type of a
+# variable does not grow without an end when a loop makes a longer tuple of its value.
 function join_tuple_types(program::Program, type::Int, other::Int)::Int
     if is_named_tuple_type(program.names, type) && is_named_tuple_type(program.names, other)
         return join_named_tuple_types(program, type, other)
@@ -344,23 +344,11 @@ function join_tuple_types(program::Program, type::Int, other::Int)::Int
     if parts.repeated == 0 && others.repeated == 0 && length(parts.types) == length(others.types)
         joined = Int[]
         for index in 1:length(parts.types)
-            part = join_types(program, parts.types[index], others.types[index])
-            if part != 0
-                push!(joined, part)
-            end
+            push!(joined, join_mixed_types(program, parts.types[index], others.types[index]))
         end
-        if length(joined) == length(parts.types)
-            return make_tuple_type(program.names, joined)
-        end
+        return make_tuple_type(program.names, joined)
     end
-    types = list_tuple_types(program.names, type)
-    for other_type in list_tuple_types(program.names, other)
-        push!(types, other_type)
-    end
-    if !has_one_type(types)
-        return NAME_TUPLE
-    end
-    return make_tuple_type(program.names, [make_repeated_part(program.names, types[1])])
+    return find_nearest_type(program, type, other, true)
 end
 
 # Whether the compiler knows the type of each value of a type, so `typeof` of the value is a constant.

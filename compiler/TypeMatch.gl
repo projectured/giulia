@@ -83,6 +83,16 @@ function get_name_entry(names::TextTable, slot::Int)
     return get_text_part(text, first + 1, ncodeunits(text) - 1)
 end
 
+# Whether a slot is that of a property method for a struct with a type that only the callers of a method know, such as `.size of Box{#T {Any}}`, or that of a closure in such a method. The own check
+# of a method with type parameters asks such a slot for the type of `box.size`. No value has such a type, so the slot has the check of a method with unknown types and no machine code.
+function has_unknown_struct(program::Program, slot::Int)
+    names = program.names
+    if is_closure_slot(names, slot)
+        slot = get_closure_method(names, find_function_name(program, slot))
+    end
+    return get_name_entry(names, slot) != "" && names_unknown_type(names, get_slot_struct(names, slot))
+end
+
 # The name for which a slot has the code of a property method, or 0 for each other slot: the number of a field, or a name that the struct does not have.
 function find_slot_name(names::TextTable, slot::Int)
     entry = get_name_entry(names, slot)
@@ -246,7 +256,7 @@ function is_lost_type(program::Program, part::Int)::Bool
     if is_union_type(names, type) || holds_tuples(names, type) || is_language_name(get_type_name(names, type))
         return false
     end
-    kind = ask_tree_kind(program, type)
+    kind = ask_type_kind(program, type)
     return kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT && kind != NODE_ABSTRACT_TYPE
 end
 
@@ -289,6 +299,25 @@ function put_exact_types!(program::Program, slot::Int, tree::Node)
         type.name = put_argument_types(names, type.name, parameters, slot_types)
     end
     replace_tree_parameters!(names, tree, parameters, list_found_types(parameters, slot_types))
+    stop_at_lost_result!(names, tree, parameters, slot_types)
+end
+
+# A result type that names a type parameter without a type stops the call before its first statement, as in Julia.
+function stop_at_lost_result!(names::TextTable, tree::Node, parameters::Vector{Node}, types::Vector{Int})
+    if tree.kind != NODE_FUNCTION || tree.children[2].kind == NODE_NONE || !has_number(types, 0)
+        return
+    end
+    lost = Int[]
+    for index in 1:length(types)
+        if types[index] == 0
+            push!(lost, parameters[index].name)
+        end
+    end
+    parameter = find_first_name(names, tree.children[2].name, lost)
+    if parameter != 0
+        tree.children[3].children = [make_lost_stop(names, parameter, tree.children[2].number, Node[])]
+        tree.children[2] = make_node(NODE_NONE, 0, Node[])
+    end
 end
 
 # Put the types of a general code into the tree of its method. The arguments and the result have open types. A keyword keeps its type with unknown types, because the code tests the
@@ -505,9 +534,15 @@ end
 
 # The answer about the signature of a method: its types and its type parameters, or "" for a method without type parameters, whose slot has its types. So a new
 # body of a method changes no selection.
+#
+# For a type, it is the tree without the fields, the methods and each `global` inside it: the kind, the supertype, the type parameters, and the bits of a `primitive type`. So a new field of a
+# struct changes no answer that needs only these.
 function compute_signature(program::Program, method::Int)
     bytes = UInt8[]
-    if ends_with_method_parameters(ask(program, ASK_TREE, method))
+    text = ask(program, ASK_TREE, method)
+    if starts_type_definition(text)
+        append_tree!(bytes, program.names, remove_fields(ask_tree(program, method)))
+    elseif ends_with_method_parameters(text)
         tree = ask_tree(program, method)
         types = list_argument_nodes(tree)
         made = find_made_type(program.names, tree)
@@ -517,6 +552,15 @@ function compute_signature(program::Program, method::Int)
         append_tree!(bytes, program.names, make_signature_node(types, get_type_parameters(tree)))
     end
     return make_text(bytes)
+end
+
+# Whether the text of a tree is that of a struct or of an abstract type.
+function starts_type_definition(text::String)
+    if text == ""
+        return false
+    end
+    kind = get_byte(text, 1)
+    return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 
 # Whether the text of the tree of a method has type parameters. They come after its arguments, its result type, its block, its braces and the struct around it.
@@ -565,19 +609,11 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     if has_slot_start(names, method, NEW_SLOT_START)
         return find_constructor_signature(program, method)
     end
-    definition = method
-    if is_counted_method(names, method)
-        definition = find_counted_method(program, method)
-    elseif is_same_type_convert(names, method)
+    if is_same_type_convert(names, method)
         types = get_slot_types(names, method)
         return MethodSignature(types, [make_node(NODE_TYPED_NAME, types[2], [make_node(NODE_NAME, NAME_ANY, Node[])])])
-    elseif has_slot_start(names, method, LANGUAGE_SLOT_START)
-        definition = 0                       # no other method of the language has a type parameter
     end
-    text = ""
-    if definition != 0
-        text = ask(program, ASK_SIGNATURE, definition)
-    end
+    text = ask_signature_text(program, method)
     name = find_method_name(program, method)
     if text == ""
         return MethodSignature(add_called_type(names, get_method_types(program, method), put_name_meaning(program, name)), Node[])
@@ -597,12 +633,29 @@ function ask_signature(program::Program, method::Int)::MethodSignature
     return MethodSignature(types, node.children[2].children)
 end
 
+# The text with the signature of a method, or "" for a method without type parameters. Only the constructors and the `convert` above have a signature with no such text.
+function ask_signature_text(program::Program, method::Int)::String
+    definition = method
+    if is_counted_method(program.names, method)
+        definition = find_counted_method(program, method)
+    elseif has_slot_start(program.names, method, LANGUAGE_SLOT_START)
+        return ""                            # no other method of the language has a type parameter
+    end
+    return ask(program, ASK_SIGNATURE, definition)
+end
+
+# Whether a method can have type parameters. Most methods have none, and the answer then needs none of its types.
+function can_have_parameters(program::Program, method::Int)
+    names = program.names
+    return has_slot_start(names, method, NEW_SLOT_START) || is_same_type_convert(names, method) || ask_signature_text(program, method) != ""
+end
+
 # The name of the function of a method with the meaning of each name for a type in its braces: `Box{Int}` for `Box{Name}` and `const Name = Int`.
 function put_name_meaning(program::Program, name::Int)::Int
     if name == 0 || !has_braces(program.names, name)
         return name
     end
-    return put_type_meaning(program, name, ask_type_names(program))
+    return put_type_meaning(program, name, ask_type_name_marks(program))
 end
 
 # The number of the arguments that a signature has, without the type in braces at its end.
@@ -659,7 +712,7 @@ end
 # parameter, because the values of the fields then give its type.
 function find_open_constructor(program::Program, name::Int)
     names = program.names
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     if kind != NODE_STRUCT && kind != NODE_MUTABLE_STRUCT || has_braces(names, name) || !takes_type_parts(program, name) || has_inner_method(program, name) ||
        has_inner_method(program, get_braces_list_name(names, name))
         return 0
@@ -2083,7 +2136,7 @@ function names_values(program::Program, name::Int)
     elseif name <= LAST_SIGN
         return false
     end
-    kind = ask_tree_kind(program, name)
+    kind = ask_type_kind(program, name)
     return kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT || kind == NODE_ABSTRACT_TYPE
 end
 
@@ -2149,7 +2202,7 @@ function has_other_type_text(program::Program, method::Int, tree::Node)::Bool
     types = get_slot_types(names, method)
     for index in 1:length(types)
         if !is_plain_argument(names, tree, index, types[index]) &&
-           (put_type_meaning(program, types[index], ask_type_names(program)) != types[index] || describe_inner_union(program, types[index]) != "")
+           (put_type_meaning(program, types[index], ask_type_name_marks(program)) != types[index] || describe_inner_union(program, types[index]) != "")
             return true
         end
     end

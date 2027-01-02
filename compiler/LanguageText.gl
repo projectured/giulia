@@ -99,6 +99,26 @@ const FETCH_METHODS = """
         return value
     end
     """
+const SLEEP_METHODS = """
+    function sleep(value::Any)::Nothing
+        if value isa Int
+            return sleep(value)
+        elseif value isa Float64
+            return sleep(value)
+        elseif value isa Real
+            return sleep(Float64(value)::Float64)
+        end
+        throw(refuse_sleep(value))
+    end
+    """
+const ERRORMONITOR_METHODS = """
+    function errormonitor(value::Any)::Task
+        if value isa Task
+            return errormonitor(value)
+        end
+        throw(refuse_errormonitor(value))
+    end
+    """
 const NOTIFY_METHODS = """
     function notify(condition::Base.Condition)::Int
         return notify(condition)
@@ -379,7 +399,23 @@ end
 # knows (`compiler/Iteration.gl`). As in Julia, nothing asks for the state behind the last element that an assignment takes.
 #
 # `name_elements` gives the tuple with names for `f(; items...)`, as `merge(NamedTuple(), items)` of Julia does: each element is a pair or a tuple with a name and a value, and the last value of a name wins.
+#
+# The last three are the walk through a list of an open type behind the first one of a `zip` (`compiler/JoinedLoop.gl`). The walk is the list and what the last `iterate` gave.
 const ELEMENT_FUNCTIONS = """
+    function open_list(items::Any)::Vector{Any}
+        return Any[items, nothing]
+    end
+
+    function step_list(walk::Vector{Any}, count::Int)::Bool
+        next = count == 1 ? iterate(walk[1]) : iterate(walk[1], walk[2][2])
+        walk[2] = next::Union{Nothing,Tuple,NamedTuple}
+        return next !== nothing
+    end
+
+    function read_list(walk::Vector{Any})::Any
+        return walk[2][1]
+    end
+
     function list_elements(items::Any, count::Int)::Any
         elements = Any[]
         next = iterate(items)::Union{Nothing,Tuple,NamedTuple}
@@ -430,6 +466,15 @@ const ELEMENT_FUNCTIONS = """
 # from -323 on for a `Float64` and from -45 on for a `Float32`. Two characters are one distance plus 1, as digits of the base 40 from `0` on. `NumberKeywordTest` computes both texts with stock
 # Julia. The digits of a whole number are counted before it becomes a float. One of an open type with at most 32 bits is a `Float64` after a rounding to 0 digits.
 const NUMBER_FUNCTIONS = """
+    function find_item_count(value::Any)::Int
+        if value isa Int
+            return value
+        elseif value isa Integer
+            return Int(value)::Int
+        end
+        throw(refuse_Vector(value))
+    end
+
     function write_signed(value::Int, base::Int, pad::Int)::String
         if base <= 0
             return write_negative_base(value, base, pad)
@@ -745,6 +790,10 @@ function get_language_text(names::TextTable, name::Int)
         return FETCH_METHODS
     elseif name == NAME_NOTIFY
         return NOTIFY_METHODS
+    elseif name == NAME_SLEEP
+        return SLEEP_METHODS
+    elseif name == NAME_ERRORMONITOR
+        return ERRORMONITOR_METHODS
     elseif name == NAME_IO_BUFFER
         return BUFFER_METHODS
     elseif name == NAME_PROPERTYNAMES
@@ -761,7 +810,7 @@ function get_language_text(names::TextTable, name::Int)
         return NUMBER_FUNCTIONS
     elseif is_print_helper(names, name) && find_helper_definition(names, BUFFER_FUNCTIONS, name) != 0
         return BUFFER_FUNCTIONS
-    elseif get_text(names, name) == LIST_ELEMENTS || get_text(names, name) == NAME_ELEMENTS
+    elseif get_text(names, name) == LIST_ELEMENTS || get_text(names, name) == NAME_ELEMENTS || is_list_function(get_text(names, name))
         return ELEMENT_FUNCTIONS
     elseif is_shown_name(name) || is_print_helper(names, name)
         return PRINT_FUNCTIONS

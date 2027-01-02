@@ -226,6 +226,15 @@ make_ends_program(library) = """
     function measure_ball()::Int
         return measure(make_shapes()[2])
     end
+
+    # The code of this method for `T = Ball` stops at the comparison, because two balls have no order.
+    function is_smaller(first::T, second::T) where {T}
+        return isless(first, second)
+    end
+
+    function compare_balls()::Int
+        return is_smaller(Ball(1), Ball(2)) ? 1 : 0
+    end
     """
 
 "Run a command, and give its exit code, or the number of its signal as a negative number, with its output and its error output."
@@ -1224,13 +1233,18 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         end
     end
 
-    @testset "two stores build one program with a `provides` about a struct to the same bytes, and the reason has the name of the struct" begin
+    @testset "two stores build one program with a `provides` about a struct to the same bytes, and the reason has the names of the structs" begin
         program = """
             struct Share
                 part::Int
             end
             struct Mark
             end
+            struct Yew end
+            struct Oak end
+            struct Fir end
+            struct Elm end
+            struct Ash end
             function make_share(part::Int)
                 provides(share -> share.part <= 100)
                 return Share(part)
@@ -1239,7 +1253,12 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 provides(mark -> count < 2)
                 return Mark()
             end
+            function weigh(plant::Union{Yew,Oak,Fir,Elm,Ash}, count::Int)
+                provides(weight -> weight < 3)
+                return count
+            end
             function show_share(arguments::Vector{String})::Int
+                weigh(Elm(), length(arguments))
                 make_mark(length(arguments))
                 return make_share(length(arguments) * 500).part
             end
@@ -1259,6 +1278,8 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
             @test run_file(`$(paths[1]) x`) == (1, "", "share: `make_share(Int)` broke its `share.part <= 100`, with share = Share(500)\nshare: made from program 2 of main\n")
             # A struct without fields has no value in memory, and the reason has its print.
             @test run_file(`$(paths[1]) x y`) == (1, "", "share: `make_mark(Int)` broke its `count < 2`, with mark = Mark()\nshare: made from program 2 of main\n")
+            # The types of a union have the order of their names, and not the one of their long numbers.
+            @test run_file(`$(paths[1]) x y z`) == (1, "", "share: `weigh(Union{Ash,Elm,Fir,Oak,Yew}, Int)` broke its `weight < 3`, with weight = 3\nshare: made from program 2 of main\n")
         end
     end
 
@@ -1684,15 +1705,17 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
                 # The process has no control after a crash in C, so the system ends it with the signal.
                 path, _ = build("crash_in_c()")
                 @test run_file_with_limit(path, "unlimited") == (-11, "", "")
-                # The run process writes the text of a selection that stops, with the names that the program shows. The methods have the order of
-                # the long numbers of the things in their slots, which a new store draws by chance.
+                # The run process writes the text of a selection that stops, with the names that the program shows, in their order.
                 path, origin = build("combine_boxes()")
                 code, output, errors = run_file(`$path`)
-                @test (code, output, sort_selection_names(errors)) ==
+                @test (code, output, errors) ==
                       (1, "", "combine_boxes: the call combine(Shape, Shape) fits combine(Box, Shape) and combine(Shape, Box) " *
                               "with the types of its values, and none of them accepts fewer types\n" * origin)
                 path, origin = build("measure_ball()")
                 @test run_file(`$path`) == (1, "", "measure_ball: no method fits the call measure(Shape) with the types of its values\n" * origin)
+                # The text of a call that the code for one type refuses has the names that the program shows too.
+                path, origin = build("compare_balls()")
+                @test run_file(`$path`) == (1, "", "compare_balls: there is no method isless(Ball, Ball) for the order of two values; write `Base.isless`\n" * origin)
                 path, origin = build("call_greeting()")
                 @test run_file(`$path`) == (7, "", "")
                 rm(library)
@@ -1938,39 +1961,6 @@ run_file_with_limit(path, limit) = run_file(`sh -c "ulimit -c 0; ulimit -v $limi
         @test builds.different == 0 && builds.built + builds.refused == 4 && builds.built >= 2
         texts = compare_build_texts(MersenneTwister(58), 6)
         @test texts.different == 0 && texts.built + texts.refused == 6 && texts.built >= 2
-    end
-
-    @testset "the comparison of a file takes two other methods only when three fit and none wins" begin
-        julia_module = define_in_julia("""
-            abstract type Shape end
-            struct Circle <: Shape end
-            struct Label end
-            pick(shape::Shape) = 1
-            pick(shape::Union{Nothing,Circle}) = 2
-            pick(shape::Union{Label,Circle}) = 3
-            pick(shape::Label) = 4
-            pick(shape) = 5
-            take(shape::Shape) = 1
-            take(shape::Union{Nothing,Circle}) = 2
-            take(shape::Label) = 3
-            run_1(text::String) = pick(Circle())
-            run_2(text::String) = take(Circle())
-            """; is_interpreted = true)
-        write_end(first, second; call = "pick(Shape)", code = 1, place = "main") =
-            (code, "", "file: the call $call fits $first and $second with the types of its values, and none of them accepts fewer types\nfile: made from $place\n")
-        expected = write_end("pick(Shape)", "pick(Union{Nothing,Circle})")
-        is_same(found; expected = expected, name = "run_1") = is_same_end(found, expected, julia_module, name, "")
-        @test is_same(expected) && is_same(write_end("pick(Union{Circle,Nothing})", "pick(Shape)"))
-        @test is_same(write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"))
-        # A method that does not fit, one that another method beats, one method two times, another call, another exit code and another program stay a difference.
-        @test !any(is_same, [write_end("pick(Shape)", "pick(Label)"), write_end("pick(Any)", "pick(Union{Label,Circle})"), write_end("pick(Shape)", "pick(Shape)"),
-                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; call = "pick(Any)"),
-                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; code = 2),
-                             write_end("pick(Union{Nothing,Circle})", "pick(Union{Label,Circle})"; place = "other")])
-        # Only two methods fit here, so each other pair is a difference.
-        expected = write_end("take(Shape)", "take(Union{Nothing,Circle})"; call = "take(Shape)")
-        @test is_same(expected; expected, name = "run_2")
-        @test !is_same(write_end("take(Shape)", "take(Label)"; call = "take(Shape)"); expected, name = "run_2")
     end
 
     @testset "the server in Julia does not build" begin

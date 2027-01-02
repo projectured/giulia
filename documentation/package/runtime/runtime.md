@@ -138,8 +138,9 @@ description has the supertypes of its type, so a program where a struct has anot
 process reads the block that the compiler wrote: a method fits when it accepts the type at each place, and the method wins that accepts fewer
 types than each other one that fits ([decision 106](../../design/architecture-decisions.md#106-a-call-with-values-of-open-types-selects-its-method-when-the-program-runs)). When no method fits, or two fit without a winner, the process gives
 a function of its own in place of the method. The code calls it with the values, as it calls a method, and the function throws the `MethodError` with these values and with a reason that
-names the call and the methods. So a call that finds its method pays nothing for the values of the exception. Without a winner, these are the first two methods that fit and that no other method that fits beats, as
-the compiler names them for exact types. The code of an executable asks for a selection only when its own tests of the types find no method
+names the call and the methods. So a call that finds its method pays nothing for the values of the exception. Without a winner, these are all methods that fit and that no other method that fits beats, in the order of their names, as
+the compiler names them for exact types. A block with the long numbers of the things has no names, so the reason has the marks of a list then, and the server makes the order when it writes the names. When the
+names need more than about 3,800 bytes, the reason has the count of the methods that it does not name. The code of an executable asks for a selection only when its own tests of the types find no method
 ([decision 161](../../design/architecture-decisions.md#161-an-executable-calls-the-methods-of-a-value-of-an-open-type-without-the-run-process)). A run process that prints for the person itself keeps these names beside its table, as the program shows them
 ([decision 130](../../design/architecture-decisions.md#130-a-run-process-that-prints-for-the-person-itself-keeps-the-names-of-each-block-of-methods-beside-its-table)). A new code file empties the table, because it can put another block at the address of an old one.
 

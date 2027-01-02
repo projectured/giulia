@@ -95,6 +95,16 @@ The plan has five steps, and no step adds another one.
     wait less. It does not make one entry shorter, because all jobs wait for the build.
   - [x] **Part 3: the limits P2 and P3.** At most 40 jobs with tests. A program plans a job with up to 520 s in place of 450 s, and it takes the seconds of each work from the last runs.
   - [x] **Part 4: a failure shows early.** The test files run first, and the first red job ends the land. The owner asked for it on 2026-12-30.
+  - [x] **Part 5: only the red and the changed works run again.** The user asked for it on 2027-01-02: "this has to be fixed, we are wasting a lot of time of testing,failure,testing,failure…". It replaces the stop of part 4: a red
+    run goes to its end and shows all its faults ([decision 211](../../documentation/design/architecture-decisions.md#211-a-test-file-has-a-limit-and-the-sum-of-all-files-has-none)).
+    - **Found:** from 2026-12-30 12:00 UTC to 2027-01-01, 30 of 77 runs of an entry were green. The other 47 used 1,137 minutes, and most of them had one red job.
+    - **The key of a work** has the contents of the files that it uses. A table of the folders was the alternative. The names in the texts are enough: with 374 test files and 68 kinds, a change of one test file in Julia starts one work in the
+      middle, a file with tests in Giulia about 26, and `run-comparisons.jl` the random comparisons and two test files that start it.
+    - **Traps that the count showed:** comments name many other files, so they do not count. The lists of all works, such as `TestFiles.jl`, also name the helper files that they prepare for some works, so there only a name with its ending counts. The two
+      folders `test` and `comparison` have files with equal names.
+    - **The parts of the test files have equal seconds.** The user saw on 2027-01-02 that one part needed much longer than the others: 756 s, and 232 to 540 s for the other 17. The results of a work have its seconds, so they take the place of the
+      artifact `times`. A part is now a list of names, which [share-work.jl](../../.github/share-work.jl) makes.
+    - **Open, not decided:** whether green comparisons of an earlier run are enough for a land after a small change of Giulia. Today a change of Giulia runs all works.
 
   *Done when* five entries with all kinds have at most 40 jobs with tests, no job but `library` needs more than 10 minutes with the medians of these entries, and the machine time outside of the tests is at most 20 minutes for each entry. Without part 2 this
   last number is 40 minutes.
@@ -279,6 +289,8 @@ the same run has 40 jobs, and the longest one has 629 s. A recorded time always 
   about one minute earlier.
 - **The three long jobs** are `language` with 691 s, `library` with 662 s and the part of the test files with the prepared store and `servers` with 622 s. `language` and `library` have no parts. Their medians are 629 s and 582 s. The medians
   of the next five entries decide if `language` gets parts.
+- **`library` has parts since 2027-01-02.** In the run 53226177395 it needed 846 s, and each of its three processes made only 4 of its 6 rounds before its 600 s ended. Almost all of its time goes to the rounds, so two or three jobs share the
+  same 18 rounds and the same seeds. `language` still has none: its chosen programs need much of its time, and only one process makes them.
 - **The general processor costs nothing.** One round of `language` on this machine needed 154.5 s with `x86-64-v3` and 154.9 s with the code for its own processor.
 
 **The owner approved the land and the push** on 2026-12-30: "Yes to all 3", with 363 against 310 machine minutes and the condition that the run at GitHub is green. The step is done when five entries with all kinds keep the measures of
