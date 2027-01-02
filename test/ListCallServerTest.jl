@@ -274,7 +274,7 @@ read_errors(answer) = [String(match[1]) => replace(match[2], "\\\"" => "\"") for
                 @test read_errors(set_program(ask, text)) == []
                 @test read_problems(ask("test", "--all")) == []
                 ask("rename", "map", "change_first", "--all")
-                @test [slot for (slot, (outcome, reason)) in sort(read_problems(ask("test", "--all"))) if outcome == "failed" && startswith(reason, "no method fits the call change_first(Any, Any)")] ==
+                @test [slot for (slot, (outcome, reason)) in sort(read_problems(ask("test", "--all"))) if outcome == "stopped" && startswith(reason, "no method fits the call change_first(")] ==
                       ["test_list()", "test_names()"]
                 ask("rename", "change_first", "map", "--all")
                 @test read_problems(ask("test", "--all")) == []

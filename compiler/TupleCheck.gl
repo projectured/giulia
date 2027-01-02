@@ -808,8 +808,12 @@ end
 # call itself, and each method that the types in the tuple can select.
 function compute_tuple_selection(program::Program, call::Int)
     names = program.names
-    texts = [ask(program, ASK_SELECTION, call)]
     types = get_selecting_types(names, call)
+    if maps_named_tuple(program, call, types)
+        # Another name of the function takes the method of the language away, and then no method takes the call.
+        return get_text(names, make_selection_slot(names, LANGUAGE_SLOT_START, call))
+    end
+    texts = [ask(program, ASK_SELECTION, call)]
     if !has_run_tuple(program, types)
         return texts[1]
     end
