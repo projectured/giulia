@@ -464,6 +464,28 @@ const TEXT_PIECES = [
             return count_down(size - N)
         end
         """]),
+    # A code that holds a closure, and a constant that reaches one, have rows in `build_readers`.
+    (; slots = ["make_adder(Int)", "add_twice(Int)"], use = "add_twice(size) + ADDED", forms = [
+        """
+        const ADDED = add_twice(N)
+        function make_adder(size::Int)
+            return number::Int -> number + size * N
+        end
+        function add_twice(size::Int)
+            add = make_adder(size)
+            return add(add(N))
+        end
+        """,
+        """
+        function add_twice(size::Int)
+            add = make_adder(size)
+            take = number::Int -> add(number) * size
+            return take(N)
+        end
+        """,
+        "function make_adder(size::Int)\n    return number::Int -> number - N\nend\nfunction add_twice(size::Int)\n    return size + N\nend\n"]),
+    # The build of a program with this function writes the rows.
+    (; slots = ["open_own_store()"], use = "open_own_store()", forms = ["function open_own_store()\n    return N\nend\n"]),
     (; slots = ["wrap(T)"], use = "wrap(size).value + wrap(\"a\").count", forms = [
         "struct Box{T}\n    value::T\n    count::Int\nend\nfunction wrap(value::T) where {T}\n    requires(N > 0)\n    return Box{T}(value, N)\nend\n",
         "struct Box{T}\n    count::Int\n    value::T\nend\nmaintains(Box, box -> box.count < 5)\nfunction wrap(value::T) where {T}\n    return Box{T}(N, value)\nend\n"])]
@@ -482,11 +504,11 @@ end
 Make random edits of a program whose file has many names and conditions, on two branches, and build after each one: a new body or another form of a piece, another set of
 the pieces that the start function uses, a new name, also one that another definition has, a definition that goes away, a new one, and a merge of the other branch. After an edit that breaks the start function,
 the branch gets its last program with a file again, or it starts again from the first program.
-Between two builds, `collect` can run, and the safety level can change. After each build, delete the kept texts and build again: both builds must give the same answer and
-the same bytes. Return how many builds gave a file, how many did not, and how many differ.
+Between two builds, `collect` can run, and the safety level can change. After each build, delete the kept texts and the rows of `build_readers`, and build again: both builds must give the same answer
+and the same bytes, and the first one must leave the rows from before it with those of the second one. Return how many builds gave a file, how many did not, and how many differ.
 """
 function compare_build_texts(random, edit_count)
-    built = refused = different = 0
+    built = refused = different = row_count = 0
     write_piece(piece) = replace(rand(random, piece.forms), r"\bN\b" => _ -> string(rand(random, 1:3)))
     function write_start()
         uses = [replace(piece.use, r"\bN\b" => "2") for piece in TEXT_PIECES if rand(random) < 0.8]
@@ -500,6 +522,7 @@ function compare_build_texts(random, edit_count)
                 code, answer = send("build", branch, TEXT_START, path, "--safety", level)
                 return (; code, answer = forget_compiled(answer), bytes = code == 0 ? read(path) : UInt8[])
             end
+            list_rows() = Set(Tuple.(Giulia.run_query!(database, "SELECT question, reader FROM build_readers")))
             # No edit changes the branch `main`.
             send("set", "main"; input = write_program())
             foreach(branch -> send("branch", branch, "main"), ("first", "second"))
@@ -537,12 +560,17 @@ function compare_build_texts(random, edit_count)
                         push!(edits, "$branch, $choice: $code $(first(answer, 200))")
                     end
                     level = rand(random, ("2", "2", "2", "1"))
+                    old_rows = list_rows()
                     kept = build(branch, level)
-                    Giulia.run_query!(database, "DELETE FROM kept_builds")
+                    kept_rows = list_rows()
+                    foreach(table -> Giulia.run_query!(database, "DELETE FROM $table"), ("kept_builds", "build_readers"))
                     new = build(branch, level)
-                    if kept != new
+                    new_rows = union(old_rows, list_rows())
+                    row_count += length(new_rows) - length(old_rows)
+                    if kept != new || kept_rows != new_rows
                         different += 1
-                        println("A build without the kept texts differs, at the level $level.\n$(join(edits, '\n'))\nkept: $(kept.answer)\nnew:  $(new.answer)\n$(last(send("show", branch)))\n")
+                        println("A build without the kept texts differs, at the level $level.\n$(join(edits, '\n'))\nkept: $(kept.answer)\nnew:  $(new.answer)\nrows that the build did not write: ",
+                                "$(setdiff(new_rows, kept_rows))\nrows of no answer: $(setdiff(kept_rows, new_rows))\n$(last(send("show", branch)))\n")
                     end
                     if new.code == 0
                         built += 1
@@ -561,5 +589,5 @@ function compare_build_texts(random, edit_count)
             end
         end
     end
-    return (; built, refused, different)
+    return (; built, refused, different, rows = row_count)
 end

@@ -62,17 +62,23 @@ function list_closure_pairs!(known::ClosureNames, store::Store, code::String, re
     return pairs
 end
 
-# Write which closures the codes of a file hold, and which codes its constants can reach.
-function write_code_rows!(program::Program, build::KeptBuild)
+# Write which closures the codes of a file hold, and which codes its constants can reach. The closures come from the text of a code, so the store has the rows of each code that the last build had too. A
+# constant can reach a code that changed, also when its own code did not.
+function write_code_rows!(program::Program, build::KeptBuild, last::KeptBuild)
     store = program.store.store
     write = make_record_write(true)
     known = make_closure_names()
     reached = make_reached_codes()
+    other = 1                                # the place of the same function in the last build, or of the next one
     for index in 1:length(build.slots)
         slot = load_name!(program, build.slots[index])
-        code = read_text(store, build.entries[KEPT_ENTRY_SIZE * (index - 1) + 2])
-        for pair in list_closure_pairs!(known, store, code, get_code_question(program, slot, build.slots[index]))
-            add_pair!(write, store, pair)
+        while other <= length(last.slots) && get_kept_slot(last, other) < get_kept_slot(build, index)
+            other = other + 1
+        end
+        if !last.has_readers || other > length(last.slots) || last.slots[other] != build.slots[index] || get_kept_code(last, other) != get_kept_code(build, index)
+            for pair in list_closure_pairs!(known, store, read_text(store, get_kept_code(build, index)), get_code_question(program, slot, build.slots[index]))
+                add_pair!(write, store, pair)
+            end
         end
         for pair in list_constant_pairs!(reached, program, slot)
             add_pair!(write, store, pair)

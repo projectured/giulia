@@ -208,7 +208,7 @@ the number of its code in the second place, and the third one has the names of t
 """
 function list_held_closures(folder)
     lists = Int.(reinterpret(Int32, Vector{UInt8}(only(only(run_store_query(folder, "SELECT lists FROM kept_builds ORDER BY rowid DESC LIMIT 1"))))))
-    entries = 5 + lists[4]
+    entries = 6 + lists[5]
     slots = entries + lists[entries] + 1
     text(number) = only(only(run_store_query(folder, "SELECT text FROM texts WHERE number = ?", number)))
     pairs = Set{Tuple{Int,Int}}()
@@ -288,6 +288,25 @@ end
 
             @testset "a build at another safety level says that it has no rows" begin
                 @test send_all("build", "main", "look_at_shapes()", path, "--safety", "1") && has_readers() == [0] && isempty(list_build_readers(store))
+            end
+
+            # Each build has the rows and the bytes of a build that uses nothing of the last one. The last build of a branch can be that of another branch.
+            @testset "a build after $name writes the rows that it lacks" for (name, branch, command, text) in [
+                    ("an edit of a closure", "main", ["set", "main"], "function make_adder(size::Int)\n    return number::Int -> number - size\nend\n"),
+                    ("a new closure", "main", ["set", "main"], "function add_twice(size::Int)::Int\n    add = make_adder(size)\n    take = number::Int -> add(number) * size\n    return take(add(1))\nend\n"),
+                    ("an edit that leaves a function out", "main", ["set", "main"], "function add_twice(size::Int)::Int\n    return size + 2\nend\n"),
+                    ("a new branch", "side", ["branch", "side", "main"], ""),
+                    ("an edit on the branch", "side", ["set", "side"], "function add_twice(size::Int)::Int\n    return make_adder(size)(2) + make_adder(1)(size)\nend\n"),
+                    ("another edit of the first branch", "main", ["set", "main"], "function measure(line::Line)::Int\n    return 3 * line.size\nend\n"),
+                    ("a merge", "main", ["merge", "side", "main"], "")]
+                rows = list_build_readers(store)
+                @test send_all(command...; input = text) && send_all("build", branch, "look_at_shapes()", path)
+                new_rows, bytes = list_build_readers(store), read(path)
+                run_store_query(store, "DELETE FROM build_readers")
+                @test send_all("build", branch, "look_at_shapes()", path) && isempty(list_build_readers(store)) && read(path) == bytes
+                run_store_query(store, "DELETE FROM kept_builds")
+                @test send_all("build", branch, "look_at_shapes()", path) && read(path) == bytes
+                @test union(rows, list_build_readers(store)) == new_rows && issubset(list_held_closures(store), new_rows)
             end
         end
     end

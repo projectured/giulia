@@ -17,7 +17,7 @@ function find_kept_slots!(bound::BoundProgram, kept::KeptBuild, changes::Program
     if changes.has_changes
         for index in 1:length(listed)
             slot = listed[index]
-            if find_question_answer!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot) != kept.entries[KEPT_ENTRY_SIZE * (index - 1) + 2]
+            if find_question_answer!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot) != get_kept_code(kept, index)
                 if !is_plain_slot(program.names, slot) && !is_open_call(program, slot) || !has_same_result(changes.old_bound.program, kept.slots[index], program, slot)
                     return make_no_slots()
                 end

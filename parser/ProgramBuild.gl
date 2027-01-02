@@ -92,7 +92,7 @@ function write_program_file!(store::Store, branch::String, function_text::String
     if executable.fault != ""
         refuse_request(store, executable.fault)
     end
-    has_readers = keep_build_answers!(bound, executable.parts, executable.build != 0)
+    has_readers = keep_build_answers!(bound, executable, executable.build != 0)
     # A stop can not come between the file and its row in the store. Without the row, the new program could not edit itself.
     # While another build writes the same path, a stop can come between two tries.
     while !disable_sigint(() -> try_write_build!(bound, executable, path, number, has_readers))

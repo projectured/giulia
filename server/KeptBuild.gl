@@ -12,6 +12,7 @@ struct KeptBuild
     program::Int                             # the number of the program, or 0 for no build
     table_count::Int                         # the number of the slots in the table of the file
     can_stay::Bool                           # as in `ExecutableSlots`
+    has_readers::Bool                        # a build from the store: the table `build_readers` has its rows
     needs::Vector{Int}                       # what decides which texts a function has: `list_text_needs`
     entries::Vector{Int}                     # for each function: the number of its slot, the number of the answer with its code, the number of its definition or 0, and the sizes of its names and of its texts
     slots::Vector{Int}                       # for each function: the number of the name of its slot
@@ -23,7 +24,16 @@ struct KeptBuild
 end
 
 function make_no_build()
-    return KeptBuild(0, 0, false, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], UInt8[])
+    return KeptBuild(0, 0, false, false, Int[], Int[], Int[], Int[], Int[], Int[], UInt8[], UInt8[])
+end
+
+# The number of the slot of a function in a build, and the number of the answer with its code.
+function get_kept_slot(build::KeptBuild, index::Int)
+    return build.entries[KEPT_ENTRY_SIZE * (index - 1) + 1]
+end
+
+function get_kept_code(build::KeptBuild, index::Int)
+    return build.entries[KEPT_ENTRY_SIZE * (index - 1) + 2]
 end
 
 # What the names and the conditions of each function depend on beside its own code: which names the run looks for, and the conditions of structs that the file has.
@@ -60,7 +70,7 @@ function make_build_parts!(bound::BoundProgram, number::Int, slots::ExecutableSl
         set_value!(places, image.slot_numbers[index], index)
         set_value!(numbers, reached[index], image.slot_numbers[index])
     end
-    build = KeptBuild(number, table_count, slots.can_stay, needs, Int[], Int[], Int[], Int[], Int[], UInt8[], UInt8[])
+    build = KeptBuild(number, table_count, slots.can_stay, false, needs, Int[], Int[], Int[], Int[], Int[], UInt8[], UInt8[])
     entry = 0                                # the place before the next entry of the kept build
     name_offset = 0
     condition_offset = 0
@@ -253,9 +263,10 @@ function read_kept_build(bound::BoundProgram, branch::String, start::Int)
     return kept
 end
 
-# The numbers of a build as one array: the number of the slots in the table, whether the lists can stay, the size of the names, and then the size and the numbers of each list.
-function join_build_lists(build::KeptBuild)
-    numbers = [build.table_count, Int(build.can_stay), length(build.names)]
+# The numbers of a build as one array: the number of the slots in the table, whether the lists can stay, whether the store has the rows of `build_readers`, the size of the names, and then the size and
+# the numbers of each list.
+function join_build_lists(build::KeptBuild, has_readers::Bool)
+    numbers = [build.table_count, Int(build.can_stay), Int(has_readers), length(build.names)]
     for list in [build.needs, build.entries, build.slots, build.reasons, build.types, build.ended]
         push!(numbers, length(list))
         for number in list
@@ -268,7 +279,7 @@ end
 # The build whose numbers are those of `join_build_lists`. `texts` has the names and then the conditions.
 function split_build_parts(program::Int, numbers::Vector{Int}, texts::Vector{UInt8})
     lists = Vector{Int}[]
-    place = 4
+    place = 5
     while place <= length(numbers)
         list = Int[]
         for index in place + 1:place + numbers[place]
@@ -278,8 +289,8 @@ function split_build_parts(program::Int, numbers::Vector{Int}, texts::Vector{UIn
         place = place + 1 + numbers[place]
     end
     conditions = UInt8[]
-    append_part!(conditions, texts, numbers[3], length(texts) - numbers[3])
-    return KeptBuild(program, numbers[1], numbers[2] != 0, lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], texts, conditions)
+    append_part!(conditions, texts, numbers[4], length(texts) - numbers[4])
+    return KeptBuild(program, numbers[1], numbers[2] != 0, numbers[3] != 0, lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], texts, conditions)
 end
 
 # Whether the last build of a start function on a branch had this program too, so the store has its parts.
@@ -295,8 +306,9 @@ function has_kept_build(store::Store, branch::String, hash::Int, program::Int)
     return count > 0
 end
 
-# Let the store keep the parts of a build in the place of those of the last one on the branch. A program that `collect` changed meanwhile keeps nothing. This call is the last use of the parts.
-function keep_build_parts!(bound::BoundProgram, branch::String, start::Int, build::KeptBuild)
+# Let the store keep the parts of a build in the place of those of the last one on the branch. A program that `collect` changed meanwhile keeps nothing. `has_readers` says whether the build wrote its
+# rows of `build_readers`. A `collect` deletes the kept builds with these rows, so the rows of a kept build stay as long as its parts. This call is the last use of the parts.
+function keep_build_parts!(bound::BoundProgram, branch::String, start::Int, build::KeptBuild, has_readers::Bool)
     program = bound.program
     store = program.store.store
     start_writing!(store)
@@ -313,7 +325,7 @@ function keep_build_parts!(bound::BoundProgram, branch::String, start::Int, buil
     bind_number!(statement, 1, hash)
     bind_text!(statement, 2, branch)
     run_statement!(statement)
-    lists = join_build_lists(build)
+    lists = join_build_lists(build, has_readers)
     append_bytes!(build.names, build.conditions)
     statement = prepare_query!(store, QUERY_ADD_KEPT_BUILD, "INSERT INTO kept_builds (branch, build, server, program, lists, texts) SELECT number, ?, ?, ?, ?, ? FROM branches WHERE name = ?")
     bind_number!(statement, 1, hash)
