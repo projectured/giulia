@@ -152,7 +152,7 @@ const EDIT_PROGRAM = """
                      () -> maximum(make_float, open_value(numbers); init = 0.5), () -> count(is_large, numbers), () -> count(flags), () -> count(==(3), open_value(mixed)), () -> count(is_large, (place, other)), () -> count(==('É'), text),
                      () -> count(isdigit, SubString(text, 1)), () -> filter(is_large, numbers), () -> filter(is_large, open_value(mixed)), () -> filter(isodd, place:other), () -> filter(isdigit, text), () -> filter(!isdigit, SubString(text, 1)),
                      () -> any(flags), () -> all(flags), () -> any(Any[false, place]), () -> all((true, place > 2)), () -> any(open_value(flags)), () -> ntuple(number -> number * place, other), () -> ntuple(identity, 3),
-                     () -> ntuple(make_mixed, abs(place))]
+                     () -> ntuple(make_mixed, abs(place)), () -> ntuple(number -> number * place, Val(3)), () -> ntuple(make_mixed, open_value(Val(2))), () -> ntuple(identity, Val(0)), () -> ntuple(identity, Val(-1))]
             push!(texts, try_call(call))
         end
         return texts
