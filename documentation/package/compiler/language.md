@@ -2363,6 +2363,8 @@ end
   methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`.
+- **A method wins when its type at each place is the same as the other one or below it,** as in Julia, also when a type parameter of the other method names the types of two arguments. So
+  `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}` for `f(box, "a")`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
 - **A list is what `(items...,)` takes:** each value that a `for` loop takes, such as a tuple, an array, a text, a [rule](#a-rule-without-brackets) or a value with an own [`iterate`](#a-loop-over-a-value-of-the-program-iterate). All values come from left to right, and then the code reads the lists.
 - **When the compiler knows the count of each list,** the call is the call with the values, with the same errors. Else the call selects its method when the program runs, and a call that no method takes throws a `MethodError`.

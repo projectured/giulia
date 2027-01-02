@@ -1532,11 +1532,41 @@ function wins_against(program::Program, signature::MethodSignature, other::Metho
     if is_covered(program, signature, other)
         return !is_covered(program, other, signature)
     end
-    # Without a part that repeats, only a union can win against a type that is not above it.
+    # Without a part that repeats and without a union, only a type parameter that names the types of two arguments keeps a call away from the other method.
     if find_repeated_place(program.names, signature.types) + find_repeated_place(program.names, other.types) == 0 && !has_union(program.names, signature.types)
-        return false
+        return is_below_at_places(program, signature, other)
     end
     return is_preferred(program, signature, other)
+end
+
+# Whether Julia prefers the method with a signature to the one with the signature `other`, because its type at each place is the same or below the other one, and below it at one place. No part repeats in the two,
+# and none has a union. Julia compares each place alone, with its type parameters open. So `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}`, although some calls
+# of the first one do not fit the second one. This is possible only when a type parameter of the other method stands in two arguments.
+function is_below_at_places(program::Program, signature::MethodSignature, other::MethodSignature)
+    names = program.names
+    if length(signature.types) != length(other.types) || has_union(names, other.types) || !shares_parameter_between_places(names, other)
+        return false
+    end
+    is_below = false
+    for index in 1:length(signature.types)
+        single = MethodSignature([signature.types[index]], signature.parameters)
+        other_single = MethodSignature([other.types[index]], other.parameters)
+        if stands_for_union(names, signature, signature.types[index]) || stands_for_union(names, other, other.types[index]) || !is_covered(program, single, other_single)
+            return false
+        end
+        is_below = is_below || !is_covered(program, other_single, single)
+    end
+    return is_below
+end
+
+# Whether two arguments of a signature name the same type parameter, also through its limit.
+function shares_parameter_between_places(names::TextTable, signature::MethodSignature)
+    for index in 1:length(signature.types)
+        if !stands_alone(names, signature, index)
+            return true
+        end
+    end
+    return false
 end
 
 function has_union(names::TextTable, types::Vector{Int})
