@@ -386,11 +386,11 @@ const CLOSURE_IS_OTHER = -1
 # 0 when a closure of a program is the one with its number in a newer program, or `CLOSURE_IS_OTHER`, or the number of another closure of the method that changed too. The type of a closure has only
 # its number in the text of the method, so a value of it would run the code of the other one. A closure inside of another one is the same one only when that one is.
 #
-# The type also has the types of the type parameters in the order of the `where`, so a closure keeps its types only when the same names stand there.
+# The type also has the types of the type parameters in the order of the `where`. So a closure keeps its types only when each name has the same place there and in the types of the arguments.
 function find_closure_doubt(old::Program, type::Int, new::Program, new_type::Int)::Int
     method = get_closure_method(old.names, type)
     new_method = get_closure_method(new.names, new_type)
-    if list_parameter_names(old, method) != list_parameter_names(new, new_method)
+    if write_type_head(old, method) != write_type_head(new, new_method)
         return CLOSURE_IS_OTHER
     end
     before = list_method_closures(old, method)
@@ -487,18 +487,27 @@ function cut_inner_closures(closures::MethodClosures, number::Int)::String
     return join_texts(parts, "closure")
 end
 
-# The names of the type parameters of a method, or "". The code for some types and the code of a default value come from the text of a method that has them.
-function list_parameter_names(program::Program, method::Int)::String
+# The types of the arguments and the `where` of a method with type parameters as a text, or "" for each other method. The code for some types and the code of a default value come from the text of
+# a method that has them.
+function write_type_head(program::Program, method::Int)::String
     slot = find_made_method(program, method)
     if slot == 0
         slot = method
     end
     find_question_text!(program, ASK_TREE, slot)
-    names = String[]
-    for parameter in get_type_parameters(ask_tree(program, slot))
-        push!(names, get_text(program.names, parameter.name))
+    tree = ask_tree(program, slot)
+    if !has_type_parameters(tree)
+        return ""
     end
-    return join_texts(names, ",")
+    bytes = UInt8[]
+    for argument in tree.children[1].children
+        append_tree!(bytes, program.names, get_argument(argument).children[1])
+    end
+    if has_name_braces(tree)
+        append_tree!(bytes, program.names, tree.children[4])
+    end
+    append_tree!(bytes, program.names, tree.children[find_type_parameters(tree)])
+    return make_text(bytes)
 end
 
 # Whether a struct has the same fields in two programs: the same flag `mutable`, and the same names and types in the same order. The order in memory is also the same: `Cell{Int}` has the

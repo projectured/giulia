@@ -5,7 +5,7 @@ load_helpers("InstanceUse")
 
 const CLOSURE_CASES = [
     (; title = "type parameters change their places", requests = ["f = make(1, \"a\")"],
-     calls = ["f(1)"], answers = ["Int641"], is_refused = false,
+     calls = ["f(1)"], answers = ["Int641"], is_refused = true,
      program = """
          function make(x::T, z::S) where {T,S}
              return y -> string(T, y)
@@ -17,7 +17,7 @@ const CLOSURE_CASES = [
          end
          """]),
     (; title = "type parameters change their places, no value", requests = ["f = make(1, \"a\")"],
-     calls = ["string(f())"], answers = ["Int64"], is_refused = false,
+     calls = ["string(f())"], answers = ["Int64"], is_refused = true,
      program = """
          function make(x::T, z::S) where {T,S}
              return () -> T
@@ -768,6 +768,72 @@ const CLOSURE_CASES = [
      edits = ["""
          function make(x::T, z::S, rest...) where {S,T}
              return () -> string(T, length(rest))
+         end
+         """]),
+    (; title = "two type parameters change places in the arguments and in the closure", requests = ["f = make(1, \"a\")"],
+     calls = ["f()"], answers = ["Int64"], is_refused = true,
+     program = """
+         function make(x::T, z::S) where {T,S}
+             return () -> string(T)
+         end
+         """,
+     edits = ["""
+         function make(x::S, z::T) where {T,S}
+             return () -> string(S)
+         end
+         """]),
+    (; title = "two type parameters change places in the arguments, and then the closure changes", requests = ["f = make(1, \"a\")"],
+     calls = ["f()"], answers = ["Int64"], is_refused = true,
+     program = """
+         function make(x::T, z::S) where {T,S}
+             return () -> string(T)
+         end
+         """,
+     edits = ["""
+         function make(x::S, z::T) where {T,S}
+             return () -> string(T)
+         end
+         """, """
+         function make(x::S, z::T) where {T,S}
+             return () -> string("the type ", T)
+         end
+         """]),
+    (; title = "two type parameters change places, and the closure makes an empty array", requests = ["f = make(1, \"a\")"],
+     calls = ["string(typeof(f()))"], answers = ["Vector{Int64}"], is_refused = true,
+     program = """
+         function make(x::T, z::S) where {T,S}
+             return () -> T[]
+         end
+         """,
+     edits = ["""
+         function make(x::S, z::T) where {T,S}
+             return () -> S[]
+         end
+         """]),
+    (; title = "a type parameter moves to the other argument", requests = ["f = make(1, \"a\")"],
+     calls = ["f()"], answers = ["Int64"], is_refused = true,
+     program = """
+         function make(x::T, z) where {T}
+             return () -> string(T)
+         end
+         """,
+     edits = ["""
+         function make(x, z::T) where {T}
+             return () -> string("the type ", T)
+         end
+         """]),
+    (; title = "an argument and a local variable get other names", requests = ["f = make(1, \"a\")"],
+     calls = ["f()"], answers = ["the type Int64"], is_refused = false,
+     program = """
+         function make(x::T, z::S) where {T,S}
+             size = length(z)
+             return () -> string(T)
+         end
+         """,
+     edits = ["""
+         function make(value::T, text::S) where {T,S}
+             count = length(text)
+             return () -> string("the type ", T)
          end
          """]),
 ]
