@@ -7394,8 +7394,8 @@ function select_method!(checker::FunctionChecker, node::Node, slot::Int)
         return methods[1]
     elseif length(methods) == 0
         add_missing_function!(checker, node, get_positional_slot(program.names, slot))
-    elseif has_unchecked_type(program, methods[1])
-        # The checker refuses a type of each of these methods, so each one is an obstacle.
+    elseif has_unchecked_type(program, get_general_slot(program.names, methods[1]))
+        # The checker refuses a type of each of these methods, so each one is an obstacle. The exact code of such a method can have only types that the checker takes.
         for method in methods
             add_slot!(checker, method)
             add_obstacle!(checker, method, node)

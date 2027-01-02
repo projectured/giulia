@@ -6952,6 +6952,24 @@ function test_checker_names_each_refused_method_of_a_call_and_of_a_question()
     return find_wrong_names(methods, "show_area(Tube)", blocked) == "" && find_wrong_names(methods, "has_area(Any)", blocked) == ""
 end
 
+# Two or three methods have a type that the checker refuses and a type parameter, and another method takes the call.
+function test_checker_names_each_refused_method_with_a_type_parameter()
+    operator = ["struct Deep{T} value::T end", "struct Rows{T} value::T end", "struct Tail{T} value::T end",
+                "function Base.:(+)(x::Union{Nothing,Type{Deep{T}}}, y::Box)::Int where {T} return 1 end",
+                "function Base.:(+)(x::Union{Nothing,Type{Rows{T}}}, y::Ring)::Int where {T} return 2 end",
+                "function Base.:(+)(x::Union{Nothing,Int}, y::Tube)::Int return 3 end", "function show_area(shape::Tube) return nothing + shape end"]
+    third_operator = ["function Base.:(+)(x::Union{Nothing,Type{Tail{T}}}, y::Int)::Int where {T} return 4 end"]
+    of_operator = "blocked by +(Union{Nothing,Type{Deep{#1}}}, Box), +(Union{Nothing,Type{Rows{#1}}}, Ring)"
+    own = ["function area(kinds::Vector{Type{T}}, shape::Box)::Int where {T} return 1 end", "function area(kinds::Vector{Type{T}}, shape::Ring)::Int where {T} return 2 end",
+           "function area(count::Union{Nothing,Int}, shape::Tube)::Int return 3 end", "function show_area(shape::Tube) return area(1, shape) end"]
+    third_own = ["function area(kinds::Vector{Type{T}}, shape::String)::Int where {T} return 4 end"]
+    of_own = "blocked by area(Vector{Type{#1}}, Box), area(Vector{Type{#1}}, Ring)"
+    return find_wrong_names(operator, "show_area(Tube)", of_operator) == "" &&
+           find_wrong_names(join_lists(operator, third_operator), "show_area(Tube)", combine_texts([of_operator, ", +(Union{Nothing,Type{Tail{#1}}}, Int)"])) == "" &&
+           find_wrong_names(own, "show_area(Tube)", of_own) == "" &&
+           find_wrong_names(join_lists(own, third_own), "show_area(Tube)", combine_texts([of_own, ", area(Vector{Type{#1}}, String)"])) == ""
+end
+
 function test_checker_names_each_method_of_a_question_with_a_type_that_does_not_exist()
     return find_wrong_names(["function area(other::Box, shape::Missing1) return 1 end", "function area(other::Ring, shape::Missing2) return 2 end",
                              "function has_area(shape) return hasmethod(area, Tuple{typeof(shape),typeof(shape)}) end"],
