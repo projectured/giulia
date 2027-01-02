@@ -63,7 +63,7 @@ end
 
 # Whether a name is that of a struct or of an abstract type with type parameters.
 function takes_type_parts(program::Program, name::Int)
-    text = ask(program, ASK_SIGNATURE, name)
+    text = ask_type_text(program, name)
     return starts_type_definition(text) && ends_with_type_parameters(text)
 end
 
@@ -74,7 +74,7 @@ function list_type_parameters(program::Program, name::Int)
     elseif !takes_type_parts(program, name)
         return Node[]
     end
-    text = ask(program, ASK_SIGNATURE, name)
+    text = ask_type_text(program, name)
     return read_tree!(TextReader(text, find_type_parameter_list(text)), program.names).children
 end
 

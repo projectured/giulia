@@ -160,7 +160,9 @@ Everything else comes with the requests: a program without a check gets one when
 So the first run of the tests after this is slow. A store without the table `kept` is from a version before this rule, and the server refuses it.
 
 **A request and the store.** Each request opens the store for itself and reads its programs from one state of it. The database runs in
-the WAL mode of SQLite, and only the keeper brings the log into the database. An edit writes its program, its check and the move of its branch in
+the WAL mode of SQLite, and only the keeper brings the log into the database. To open the store has a price for each request, because SQLite reads
+the text of all tables and indexes, so a new table makes each request dearer. A connection gets the limit for the size of the log only before its first write (`prepare_to_write!` in
+[Store.gl](../../../server/Store.gl)), because most requests only read. An edit writes its program, its check and the move of its branch in
 one transaction ([StoreWrite.gl](../../../server/StoreWrite.gl)). A new answer is in the state of its question and in the records of its readers. So the write stores the text of the answer one time
 and keeps its number until the write ends (`StateWrite`). It keeps the rows of `readers` too, up to a million at a time, and writes them in the order of
 the table, because in the order of the check SQLite would write the same pages many times. Each record that a state names has a row for each of its reads, also a record that an earlier build made without them

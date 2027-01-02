@@ -1899,10 +1899,31 @@ function ask_tree_kind(program::Program, slot::Int)
     return get_byte(text, 1)
 end
 
+# The text of the definition of a type without its fields, or "" for each other name. Most other names are functions, and a function has an empty tree. The caller then reads the tree, and the function gets no second
+# answer. Each of the two reads says whether the name is a type: when a function becomes a type, its tree changes, and when a type goes away, its definition without the fields does.
+function ask_type_text(program::Program, type::Int)::String
+    if has_empty_tree(program, type)
+        return ask(program, ASK_TREE, type)
+    end
+    return ask(program, ASK_SIGNATURE, type)
+end
+
+# Whether the tree of a name is empty. The open question gets no read from this, so the caller must read an answer that says the same.
+function has_empty_tree(program::Program, name::Int)
+    number = find_question(program, ASK_TREE, name)
+    if number == 0 || !has_known_answer(program, number)
+        marks = copy_marks(program)
+        number = get_question!(program, ASK_TREE, name)
+        prepare_answer!(program, number)
+        restore_marks!(program, marks)
+    end
+    return get_answer_text!(program, program.questions[number].answer) == ""
+end
+
 # The kind of the definition of a type, or `NODE_NONE` for each other name. A new field of a struct changes its tree and not this answer. So a question that needs no field asks this, and
 # not `ask_tree_kind`.
 function ask_type_kind(program::Program, type::Int)
-    text = ask(program, ASK_SIGNATURE, type)
+    text = ask_type_text(program, type)
     if text == ""
         return NODE_NONE
     end
@@ -1911,7 +1932,7 @@ end
 
 # The definition of a type without its body, or a `NODE_NONE` for each other name.
 function ask_type_signature(program::Program, type::Int)::Node
-    text = ask(program, ASK_SIGNATURE, type)
+    text = ask_type_text(program, type)
     if text == ""
         return make_node(NODE_NONE, 0, Node[])
     end
@@ -1921,7 +1942,7 @@ end
 # The supertype that the definition of a type names, or `Any`. It is the first child of the tree, so this reads only the start of the text. A definition that names a struct has an error, and its
 # type is below `Any`: if it counted as below the struct, the fields of its values would be those of the struct, and the question about such a field would need itself.
 function ask_supertype(program::Program, type::Int)
-    text = ask(program, ASK_SIGNATURE, type)
+    text = ask_type_text(program, type)
     if text == ""
         return NAME_ANY
     end
