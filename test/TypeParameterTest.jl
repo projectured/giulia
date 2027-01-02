@@ -645,8 +645,12 @@ end
         function hide(value)::Any
             return value
         end
+        struct Entry{K,V}
+            key::K
+            value::V
+        end
         struct Keeper{K,V}
-            values::Vector{Pair{K,V}}
+            entries::Vector{Entry{K,V}}
         end
         function set_value(keeper::Keeper{String,V}, value, key::AbstractString) where {V}
             return string("text ", key)
@@ -655,13 +659,33 @@ end
             return string("key ", key)
         end
         function set_all(text::String)
-            texts = Keeper{String,Any}(Pair{String,Any}[])
-            numbers = Keeper{Int,Any}(Pair{Int,Any}[])
+            texts = Keeper{String,Any}(Entry{String,Any}[])
+            numbers = Keeper{Int,Any}(Entry{Int,Any}[])
             return string(set_value(texts, 1, text), ", ", set_value(numbers, 1, 2), ", ", set_value(hide(texts), hide(1), hide(text)), ", ", set_value(hide(numbers), 1, hide(2)))
         end
         """
     answer = only(run_calls(compile_program(text), ["set_all" => "a"]))
     @test answer.text == Base.invokelatest(getglobal(define_in_julia(text), :set_all), "a")
+end
+
+# In the first pair, a call with a `UInt8` fits only the first method, and its type at each place is below. In the second pair, `T` without a limit is below `Any` in Julia. In the third pair, the type at each
+# place is below an open union, which decides nothing in Julia. In the last two pairs, the type parameter with two places wins at one place, inside of a tuple or as a limit, so none of the two methods wins.
+@testset "the place where a type parameter names two arguments decides as in Julia" begin
+    pairs = [("f(::Slot{Int,S}, ::Integer) where {S}", "f(::Slot{T,S}, ::T) where {T,S}") => 1,
+             ("f(::Any, ::Int)", "f(::T, ::T) where {T}") => 0,
+             ("f(::Vector{<:T}, ::Vector{<:T}) where {T<:Int}", "f(::Vector{S}, ::Vector{S}) where {S<:Union{Int,String}}") => 0,
+             ("f(::Vector{Int}, ::Tuple{T}) where {T}", "f(::Vector{T}, ::Tuple{T}) where {T}") => 0,
+             ("f(::Vector, ::Vector, ::Vector)", "f(::T, ::Vector{<:T}, ::T) where {T}") => 0]
+    for (heads, winner_count) in pairs
+        drawn = 0
+        function draw_head(_, name, _)
+            drawn += 1
+            return replace(heads[mod1(drawn, 2)], "f(" => "$name("; count = 1)
+        end
+        differences, order_count = compare_winners(Xoshiro(1), 1, draw_head)
+        @test differences == []
+        @test order_count == winner_count
+    end
 end
 
 # A type parameter with two places takes a type such as `Box{S}` only when its limit accepts more types than `Box`.
