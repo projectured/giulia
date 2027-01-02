@@ -3622,6 +3622,7 @@ end
 | ``write `*` between these two values; only a number stands directly before a name or a bracket, as in `2x` `` | a value right after a text, a bracket or a number with another sign before it, which Julia reads as a product, such as `(a)b`, `2true`, `- 2x` or `+(a, b)f(x)` |
 | ``write a number with decimal digits, such as `16` or `1.5`, or a whole number of up to 64 bits as `0x1f`, `0b101` or `0o17` `` | a number such as `0x1p3`, `0b2`, `0x1fy` or one with more than 64 bits |
 | ``write a digit after the point of a number, such as `1.0`, and no point right after a number`` | a point that Julia does not read as a part of the number, as in `1.+x` and `1.5.x` |
+| ``write a digit behind `e-` or `f+` in a number, such as `1e-3`, or a space before the sign, as in `2f - x` `` | a number that ends with the sign of its exponent, as in `2e-x`. Julia refuses it too |
 | ``the number does not fit into a `Float64` `` | a float that is too large for its type, such as `1e309`, and the same for `Float32` |
 | ``a text has the form `"…"` or `"""…"""`, with …`` | a text with another sign after `\`, such as `"\0"` and `"\033"`, or with the character 0, such as `"\x00"` |
 | ``write a space between `in` and the text after it`` | a text directly after `in` or after the name of a macro, as in `for letter in"$name"` and `@async"$name"`. Julia reads this text with the sign `$`, and not with the value of `name`. |
