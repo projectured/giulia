@@ -1,6 +1,6 @@
 # The example `change-itself.gl`: a program changes itself, goes back, and starts with its new version the next time. `ExampleTest` has the other examples. This one needs a store with the compiler.
 
-load_helpers("ProgramEditUse")
+load_helpers("LanguageRun", "ProgramEditUse")
 
 @testset "a program changes itself, goes back, and starts with its new version the next time" begin
     mktempdir() do folder
@@ -17,10 +17,19 @@ load_helpers("ProgramEditUse")
     end
 end
 
+"The command of the README that brings the compiler into the branch `main`."
+const README_COMMAND = only(filter(startswith("~/store/giulia merge giulia-compiler "), readlines(joinpath(dirname(@__DIR__), "example", "README.md"))))
+
+const README_NAMES = setdiff(split(split(README_COMMAND, " --only ")[2]), ["--with-used"])
+
+@testset "without the compiler in the program, the error for $name names the command of the README" for name in README_NAMES
+    command = replace(README_COMMAND, "~/store/" => "", " main " => " <branch> ")
+    messages = [message for (_, _, message) in find_errors(ask_about("function f()\n    return $name()\nend\n"))]
+    @test messages == ["there is no function or struct $name; `$command` brings it into a branch"]
+end
+
 @testset "the command of the README brings each function of the compiler that the example calls" begin
-    command = split(only(filter(startswith("~/store/giulia merge giulia-compiler "), readlines(joinpath(dirname(@__DIR__), "example", "README.md")))))
-    names = setdiff(command[findfirst(==("--only"), command)+1:end], ["--with-used"])
     offered = [found[1] for found in eachmatch(r"\"(\w+)\"", match(r"const NAMES_FOR_PROGRAMS = \[.*?\]"s, read_project_file("server/ParserBranch.gl")).match)]
     called = unique(found[1] for found in eachmatch(r"\b(\w+_program\w*)\(", read_project_file("example/change-itself.gl")))
-    @test length(called) == 4 && issubset(called, names) && issubset(names, offered)
+    @test length(called) == 4 && issubset(called, README_NAMES) && issubset(README_NAMES, offered)
 end

@@ -255,6 +255,36 @@ function check_field_name_of_made_type_of_new_code()
     return check_field_names(list_new_versions(), "New", "Lone", OTHER_LONE)
 end
 
+# A struct gets a new field. A vector and another struct have its values in place, so they have other fields too, and the refusal names the struct of the edit. The edit makes no machine code for a version that
+# the program can not have.
+function check_new_field_of_struct()
+    cells = Cell[]
+    check_text(run_text("begin\n    push!(cells, Cell(Size[Size(1, 2), Size(3, 4)]))\n    push!(cells, Cell(make_forms()))\n    length(cells)\nend", cells, 0), "2")
+    versions = list_file_versions()
+    edit = edit_program("struct Size\n    width::Int\n    height::Int\n    depth::Int\n    Size(width, height) = new(width, height, 5)\nend")
+    check_text(join_texts(edit.modified, " "), "")
+    for version in versions
+        change_and_check(version)
+        check_text(get_refusal(edit.version), name_struct_refusal("the struct Size has other fields", version))
+    end
+    change_and_check(make_version("struct Size\n    width::Int\n    height::Int\n    Size(width, height) = new(width, height)\nend"))
+    check_text(run_text("string(cells[1].compute[2].height, \" \", show_forms(cells[2].compute))", cells, 0), combine_texts(["4 ", FORMS_PICTURE]))
+    return true
+end
+
+# An edit writes a field with the name that only a rename gave before. The program did not run the version of the rename yet, so it can not change to the version of the edit. After the rename it can.
+function check_version_that_fits_later()
+    cells = Cell[]
+    check_text(run_text("begin\n    push!(cells, Cell(make_forms()))\n    show_forms(cells[1].compute)\nend", cells, 0), FORMS_PICTURE)
+    renamed = rename_definition("Only.value", "content")
+    make_version("struct Only\n    size::Int\nend\n\n@noinline function show_forms(values::Vector{Any})\n    return \"\"\nend")
+    version = make_version(fill_names(OTHER_ONLY, ""))
+    check_text(get_refusal(version), name_struct_refusal("the struct Only has other fields", get_first_version()))
+    change_and_check(renamed)
+    change_and_check(version)
+    return check_text(run_text("show_forms(cells[1].compute)", cells, 0), "8")
+end
+
 # A rename keeps a field. Then an edit takes the new name away, and the next one writes it again.
 @noinline function check_renamed_field(name::String, type::String, parameters::String, open::String, other::Any)
     change_to_text(combine_texts(["struct ", name, parameters, "\n    item::", type, "\nend\n\n@noinline function make_cup(value::Any)::Any\n    return value == 3 ? ", name, "(3) : ", name, "(hide_value(value))\nend\n\n@noinline function show_item(value::", name, open, "\n    return string(value.item)\nend"]))
@@ -498,7 +528,7 @@ end
 
 const STRUCT_CHECKS = Any[check_orders_of_file, check_orders_of_new_code, check_field_name_of_file, check_field_name_of_new_code, check_field_name_of_made_type_of_file,
                           check_field_name_of_made_type_of_new_code, check_renamed_field_of_struct, check_renamed_field_of_made_type, check_deleted_call_of_file, check_deleted_call_alone, check_deleted_call_of_named_type, check_deleted_writer, check_closure_after_way_back, check_questions_about_gone_things, check_calls_after_way_back, check_calls_after_other_versions, check_deleted_structs_with_calls, check_deleted_structs_with_more_calls, check_added_call_of_kept_function,
-                          check_struct_that_comes_back]
+                          check_struct_that_comes_back, check_new_field_of_struct, check_version_that_fits_later]
 
 # The file reaches each struct and each function, so the process has them from the start.
 @noinline function use_structs(count::Int)

@@ -185,7 +185,7 @@ function select_property!(checker::FunctionChecker, node::Node, field::Int, type
         node.children[2].type = NAME_NOTHING_TYPE
     end
     add_call!(checker, node, make_selection_slot(names, SELECT_SLOT_START, make_property_slot(names, node.name, types, field)))
-    if checker.obstacle != 0
+    if length(checker.obstacles) > 0
         return 0
     end
     add_winner_warning!(checker, node, call, "the call ")

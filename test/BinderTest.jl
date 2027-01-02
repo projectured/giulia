@@ -1048,12 +1048,13 @@ end
 @testset "a second method takes the calls that give a type parameter no type" begin
     # `find_rest(Missing)` gives `T` no type. The first method uses `T`, so the program needs the second method for this call.
     first_method, second_method = "function find_rest(::Type{Union{Missing,T}}) where {T}\n    return T\nend", "function find_rest(::Type{Missing})\n    return Union{}\nend"
-    lost = ["a call can leave T without a type, and this place uses it"]
+    get_warnings(checked) = [warning.message for (slot, check) in checked.checks if check isa Giulia.FunctionCheck for warning in Giulia.describe_warnings(checked, slot)]
+    lost = ["a call can leave T without a type, and this place uses it, so the run can stop there; `@isdefined(T)` says whether it has one"]
     alone = start_program(first_method)
-    @test get_errors(alone) == lost
+    @test get_warnings(alone) == lost && isempty(get_errors(alone))
     both = set(alone, second_method)
-    @test isempty(get_errors(both)) && isempty(get_errors(start_program("$second_method\n\n$first_method\n")))
-    @test get_errors(first(change(both, "delete", "find_rest(Type{Missing})"))) == lost
+    @test isempty(get_warnings(both)) && isempty(get_warnings(start_program("$second_method\n\n$first_method\n")))
+    @test get_warnings(first(change(both, "delete", "find_rest(Type{Missing})"))) == lost
 end
 
 @testset "the commands" begin

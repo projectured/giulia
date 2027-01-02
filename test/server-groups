@@ -119,6 +119,7 @@ server/Llvm.gl
 server/CodeBlock.gl
 server/CallTable.gl
 server/FrameSizes.gl
+server/SeedBlocks.gl
 server/Code.gl
 server/LateCode.gl
 server/WaitingCalls.gl
@@ -216,6 +217,7 @@ test/ProfileTest.gl
 test/QueryTest.gl
 test/StoreTest.gl
 test/CodeTest.gl
+test/SeedBlocksTest.gl
 test/StoreFormTest.gl
 test/OtherCompilerTest.gl
 test/ValueAnswerTest.gl

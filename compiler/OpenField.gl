@@ -206,7 +206,7 @@ function find_single_struct(program::Program, type::Int)
         return 0
     end
     struct_type = get_type_name(names, type)
-    kind = ask_tree_kind(program, struct_type)
+    kind = ask_type_kind(program, struct_type)
     if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
         return struct_type
     end

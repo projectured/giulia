@@ -1933,7 +1933,8 @@ their print with stock Julia.
 [RangeTypeTest.jl](../../../test/RangeTypeTest.jl) compares the types and the sums of the same ranges. [FloatRangeTest.jl](../../../test/FloatRangeTest.jl) makes 7,512 ranges of `Float64`, with random and with hard numbers. It compares the bits of the
 fields, of the items, of the sum and of parts of the range, the prints and the texts of the exceptions.
 
-[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia, and programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
+[LogTest.jl](../../../test/LogTest.jl) compares the text of a `ConsoleLogger` and of a `SimpleLogger` for each level, place, message and kind of value with stock Julia.
+[LogProgramTest.jl](../../../test/LogProgramTest.jl) compares programs with own loggers, with `with_logger`, with a changed global logger and with tasks.
 
 [OwnCollectionTest.jl](../../../test/OwnCollectionTest.jl) and [OwnEntryTest.jl](../../../test/OwnEntryTest.jl) compare a dictionary and a set of the program with stock Julia. The first one has `==`, `isequal` and `hash` in both orders, with a `Dict`, with
 an `IdDict`, in another dictionary, as a key, with a NaN and with open values. It also has the folds, such as `maximum` and `sum`, of a value that has only a loop. The second one has the loops, the reads and the copies.

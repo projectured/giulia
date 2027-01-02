@@ -21,6 +21,8 @@
 #     end
 #
 # So `enumerate` goes through each value that a `for` takes, and so does `zip` through its first list. The other lists are arrays and tuples, because the count is a place only in them.
+# A later list of an open type has a walk of its own, as Julia has it: the value in the call is `%open_list(others)`, the test is `%step_list(rest, count)`, which calls `iterate`, and `part` gets
+# `%read_list(rest)` (`ELEMENT_FUNCTIONS`).
 # The checker puts a list with the parts of this text in the place of the values of the loop, as `Iteration.gl` does, and the variables that the program does not name are hidden.
 
 # The parts in the list. Its last child is the call as the text has it. Each other part has the number of the loop, and the numbers in a tree grow from child to child. In an
@@ -102,6 +104,17 @@ function list_loop_values(loop::Node)
     return [values]
 end
 
+# The parts of `[f(x) for x in items if test]` that the closure of the rule has in Julia: all but the values of the outermost loop. `Item[f(x) for x in items]` makes no closure.
+function list_closure_parts(rule::Node)
+    parts = Node[]
+    if rule.children[1].kind == NODE_NONE
+        for index in 2:length(rule.children[2].children)
+            push!(parts, rule.children[2].children[index])
+        end
+    end
+    return parts
+end
+
 # The tuple that each pass of a loop over an `enumerate` or a `zip` makes.
 function get_joined_pass(loop::Node)::Node
     requires(has_joined_values(loop))
@@ -144,7 +157,9 @@ end
 
 # Check a loop over an `enumerate` or a `zip`.
 function check_joined_loop!(checker::FunctionChecker, loop::Node)
+    names = checker.program.names
     call = loop.children[1]
+    close_lists!(names, call)
     types = Int[]
     if call.name == NAME_ZIP
         for value in call.children
@@ -169,7 +184,8 @@ function check_joined_loop!(checker::FunctionChecker, loop::Node)
         pass.children = [make_loop_name(checker, loop, element)]
         push!(parts, make_loop_name(checker, loop, last))
         for place in 2:length(types)
-            last = add_other_list!(checker, loop, parts, place, find_list_type!(checker, call.children[place], types[place]))
+            type = find_list_type!(checker, call, place, types[place])
+            last = add_other_list!(checker, loop, parts, place, type, is_open_list(names, call.children[place]))
         end
     end
     push!(parts, call)
@@ -181,28 +197,59 @@ function check_joined_loop!(checker::FunctionChecker, loop::Node)
     end
 end
 
-# The type of the second list of a `zip` or of a later one, or 0 after an error.
-function find_list_type!(checker::FunctionChecker, value::Node, type::Int)
+# The functions of the language for a later list of an open type: the walk before its first element, the step to the next element, and this element.
+const OPEN_LIST = "%open_list"
+const STEP_LIST = "%step_list"
+const READ_LIST = "%read_list"
+
+function is_list_function(name::String)
+    return name == OPEN_LIST || name == STEP_LIST || name == READ_LIST
+end
+
+# Whether the value of a `zip` is the walk through a list of an open type.
+function is_open_list(names::TextTable, value::Node)
+    return value.kind == NODE_CALL && get_text(names, value.name) == OPEN_LIST
+end
+
+# Take the calls of an earlier check of the same tree out of the values of a `zip`.
+function close_lists!(names::TextTable, call::Node)
+    for place in 1:length(call.children)
+        if is_open_list(names, call.children[place])
+            call.children[place] = call.children[place].children[1]
+        end
+    end
+end
+
+# The type of the variable for the list at a place of a `zip` behind the first one, or 0 after an error. A list of an open type gets its walk.
+function find_list_type!(checker::FunctionChecker, call::Node, place::Int, type::Int)
     names = checker.program.names
+    value = call.children[place]
     if type == 0 || is_array_type(names, type) || holds_tuples(names, type)
         return type
     elseif is_open_type(checker.program, type)
-        add_open_value_error!(checker, value, type, 0, "`zip`")
-    else
-        add_check_error!(checker, value, combine_texts(["`zip` takes an array or a tuple behind its first list, ", describe_value(checker, value), " gives ", get_text(names, type)]))
+        walk = Node(NODE_CALL, get_number!(names, OPEN_LIST), [value], value.first, value.last, value.line, value.number, 0, 0)
+        call.children[place] = walk
+        return keep_call_type!(walk, find_helper_type!(checker, walk, [type]))
     end
+    add_check_error!(checker, value, combine_texts(["`zip` takes an array or a tuple behind its first list, ", describe_value(checker, value), " gives ", get_text(names, type)]))
     return 0
 end
 
 # Add the two variables of the list at a place of a `zip`, its test and the assignment of its element. Return the last variable.
-function add_other_list!(checker::FunctionChecker, loop::Node, parts::Vector{Node}, place::Int, type::Int)
+function add_other_list!(checker::FunctionChecker, loop::Node, parts::Vector{Node}, place::Int, type::Int, is_open::Bool)
+    names = checker.program.names
     count = parts[JOINED_START].target
     rest = add_loop_variable!(checker, loop, combine_texts(["rest ", make_number_text(place)]), type)
     part = add_loop_variable!(checker, loop, combine_texts(["part ", make_number_text(place)]), 0)
-    size = make_iteration_node(loop, NODE_CALL, NAME_LENGTH, [make_loop_name(checker, loop, rest)])
+    test = make_iteration_node(loop, NODE_CALL, NAME_LESS_EQUAL,
+                               [make_loop_name(checker, loop, count), make_iteration_node(loop, NODE_CALL, NAME_LENGTH, [make_loop_name(checker, loop, rest)])])
     value = make_iteration_node(loop, NODE_INDEX, 0, [make_loop_name(checker, loop, rest), make_loop_name(checker, loop, count)])
+    if is_open
+        test = make_iteration_node(loop, NODE_CALL, get_number!(names, STEP_LIST), [make_loop_name(checker, loop, rest), make_loop_name(checker, loop, count)])
+        value = make_iteration_node(loop, NODE_CALL, get_number!(names, READ_LIST), [make_loop_name(checker, loop, rest)])
+    end
     push!(parts[JOINED_PASS].children, make_loop_name(checker, loop, part))
-    push!(parts, make_iteration_node(loop, NODE_CALL, NAME_LESS_EQUAL, [make_loop_name(checker, loop, count), size]))
+    push!(parts, test)
     push!(parts, make_hidden_statement(checker, loop, part, value))
     return part
 end
@@ -271,6 +318,10 @@ function add_joined_pass_steps!(facts::LocalFacts, checker::FunctionChecker, loo
     for place in 1:count_other_lists(loop)
         add_value_steps!(facts, checker, get_other_test(loop, place))
         part = get_other_part(loop, place)
+        if part.children[2].kind == NODE_CALL
+            add_statement_steps!(facts, checker, part)       # the element of a list of an open type
+            continue
+        end
         list = part.children[2].children[1]
         value = add_value_steps!(facts, checker, list)
         # The test before says that the list has an element at this place, so the read throws no `BoundsError`.

@@ -387,7 +387,7 @@ end
                 all_groups = Giulia.make_group_part(bound, Int[])
                 box_size = only(Compiler.find_field_references(bound, "Box.size"))
                 for (find, total, letter_count) in ((limit -> Compiler.find_definitions(bound, "ÿ", all_groups, limit), 500, length("# The comment of ÿ.")),
-                                                    (limit -> Compiler.find_uses(bound, wrap, all_groups, limit), 500, length("return wrap(LIMIT)")),
+                                                    (limit -> Compiler.find_uses(bound, wrap, Compiler.make_use_search(bound, all_groups, limit)), 500, length("return wrap(LIMIT)")),
                                                     (limit -> Compiler.find_open_field_uses(bound, box_size, all_groups, limit).unbound, 50, length("return wrap(Box()) + guess().size")))
                     count_texts(limit) = (texts = collect(find(limit)); @test length(texts) == total; count(text -> !isempty(text.lines), texts))
                     @test count_texts(20 * (28 + letter_count) - 1) == 20

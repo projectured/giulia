@@ -95,6 +95,20 @@ using Random: MersenneTwister
         @test compare_readers(texts).different == 0
         @test compare_printed(texts).different == 0
     end
+    @testset "a number does not end with the sign of its exponent" begin
+        make_text(value) = "function f(a)\n return $value\nend"
+        taken = ["2e - a", "2f", "2e-1", "2f+1", "1.5E + a", "2e", "a - 2f"]
+        refused = ["2e-a", "2e- a", "102f- (a)", "2E+", "1.5f+ 1", "a * 2f- (a - 1)", "2._5e-a"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "a change with a dot of a joined list" begin
+        make_text(value) = "function f(a, b)\n $value\n return g(a, $value)\nend"
+        taken = ["[a; b] .= 1", "[a\n b].= b", "Int[a; b] .= b", "[a b] .= 1", "[a b; b a] .= 1", "Int[a b] .= b", "Int[a b; b a] .= a", "Int[a, b] .= 1"]
+        refused = ["[a, b] .= 1"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
     @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
         make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
         values = ["y = b && @log(c)", "y += (b || c && @log c)", "f(a && @log(c))"]
@@ -512,7 +526,7 @@ using Random: MersenneTwister
     tuples = ["function f(x::Vector{Int})\n Tuple(x)\nend", "function f(x::Vector{Int})\n g = function (y)\n  h(y)\n  Tuple(x)\n end\n return g\nend", "function f(x::Vector{Int})\n if h(x)\n  Tuple(x)\n end\nend"]
     @test map(find_printer_fault, tuples) == [nothing, nothing, nothing]
     write_text(value) = "function f(x)\n return \"a$value b\"\nend"
-    @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))"))) == (; accepted = 1, rejected = 1, stricter = 0, different = 0)
+    @test compare_readers(map(write_text, ("\$in", "\$(+)", "\$(in)", "\$( (in))", "\$isa", "\$(isa)", "\$( (isa))"))) == (; accepted = 1, rejected = 2, stricter = 0, different = 0)
     stricter = ["function f(x. ..)\n return x\nend", "function f(x)\n return g(x..  .)\nend", "@m struct A\n \"a\" \"b\"\n x::Int\nend", "@m struct A\n \"a\" x::Int\nend"]
     @test compare_readers(stricter) == (; accepted = 0, rejected = 0, stricter = 4, different = 0)
     # Julia ends a condition behind a quoted operator, and the call after it is the first statement of the block. The rule holds for no other place and hides no other error.

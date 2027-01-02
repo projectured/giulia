@@ -50,8 +50,9 @@ const LETTER_WITH_NEW_LINE = "'\n'"
 # the question.
 const HIDDEN_QUESTION = r"\b(hasmethod|invoke)\b(?!\()"
 
-# In a text or a command, `$in` and `$(in)` have one tree in Julia. The language refuses only the first one, so the tree does not say what the reader must do.
-const OPERATOR_IN_TEXT = r"\$\([\s(]*in[\s)]*\)"
+# In a text or a command, `$in` and `$(in)` have one tree in Julia, and so have `$isa` and `$(isa)`. The language refuses only the first one of each two, so the
+# tree does not say what the reader must do.
+const OPERATOR_IN_TEXT = r"\$\([\s(]*(in|isa)[\s)]*\)"
 
 """
 Whether a text has a method such as `function (limit::AtLeast)(value::Int)` that the parser of Julia reads as a function without a name. It looks a fixed number of tokens

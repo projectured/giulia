@@ -248,8 +248,8 @@ read_group(path) = parse(Int, read(path * ".group", String))
         store_files = filter(uses_prepared_store, TEST_FILES)
         @test issetequal(store_files, ["TestProgramTest", "ReaderProgramTest", "ProgramEditTest", "ProgramChangeTest", "ProgramQuestionTest", "ReachedErrorTest", "FirstCallTest", "MadeTypeChangeTest", "FieldNameChangeTest", "StructChangeTest", "ProgramBuildTest", "ChangeItselfTest", "RunCodeTest", "RunCodeStoreTest", "ServerProgramTest", "ServerEditProgramTest", "ServerGitProgramTest", "ServerSaveProgramTest",
                                          "ServerStoreProgramTest", "ServerInstanceProgramTest", "ServerExecutableProgramTest"]) && count(part -> !isempty(intersect(store_files, part)), parts) == 1
-        # The other store has one file, and the file that checks its merge does not need it.
-        @test filter(uses_merge_store, TEST_FILES) == ["RunCodeBuildTest"] && !uses_prepared_store("RunCodeBuildTest")
+        # The other store has two files, and the file that checks its merge does not need it.
+        @test issetequal(filter(uses_merge_store, TEST_FILES), ["RunCodeBuildTest", "NewValueTest"]) && !uses_prepared_store("RunCodeBuildTest") && !uses_prepared_store("NewValueTest")
         @test choose_files(["NamesTest", "TestProgramTest", "PrinterTest", "ReaderProgramTest"], "2/3") == ["TestProgramTest", "ReaderProgramTest"]
         # The part with the store has half as many of the other files as each other part, and three of them stand between two files with the store.
         counts = [count(!uses_prepared_store, part) for part in parts]
@@ -309,7 +309,7 @@ read_group(path) = parse(Int, read(path * ".group", String))
         read_errors(command) = (errors = IOBuffer(); run(pipeline(ignorestatus(command); stdout = devnull, stderr = errors)); String(take!(errors)))
         ask(arguments...) = read_errors(make_test_command(arguments...))
         @test ask("--limit", "x") == ask("--unknown", 1) == ask("--limit") ==
-              "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>\n"
+              "the options are --processes <number>, --limit <number>, --memory <number>, --part <text>, --results <text>\n"
         @test startswith(read_errors(`$(make_julia_command()) $(joinpath(@__DIR__, "run-comparisons.jl")) unknown 1`), "say a kind, and the number of its rounds or `--night`. Without both, it is the short comparison. The kinds are again, agent-texts, agents, ")
         answer = ask("NoTest")
         @test startswith(answer, "there is no test file NoTest. The test files are ") && contains(answer, ", WorkersTest, ")

@@ -76,10 +76,19 @@ Program open_program(const char *code_path, int64_t slot_count) {
     return program;
 }
 
-// Maps the code in a part of a file, which starts at a full page, with an empty table. This code never grows.
+// Asks the system to read a part of a file, and does not wait for it. The system reads no more for one request than its own read ahead, which is 128 kB as a rule, so there is a request for each
+// such piece. A piece that is in the memory of the system costs no read.
+static void request_file_part(int file, int64_t place, int64_t size) {
+    static const int64_t PIECE_SIZE = 128 << 10;
+    for (int64_t piece = 0; piece < size; piece += PIECE_SIZE) posix_fadvise(file, place + piece, PIECE_SIZE, POSIX_FADV_WILLNEED);
+}
+
+// Maps the code in a part of a file, which starts at a full page, with an empty table. This code never grows. A start uses code from each part of a large program, and without the request the
+// first start after a while waits for the disk at each such page.
 Program open_program_part(int file, int64_t place, int64_t size, int64_t slot_count) {
     if (slot_count < 0 || slot_count > SLOT_LIMIT || size <= 0) fail("the program of this file is not complete");
     Program program = {.code_file = file, .code_size = size, .code_space = size};
+    request_file_part(file, place, size);
     program.code = mmap(NULL, size, PROT_READ | PROT_EXEC, MAP_PRIVATE, file, place);
     if (program.code == MAP_FAILED) fail("cannot map the code");
     make_table(&program, slot_count);

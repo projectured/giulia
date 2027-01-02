@@ -264,7 +264,7 @@ so the language would refuse less than `main`. There are two forms:
 - *Form 1: each copy of a variable gets the wide type.* It refuses none of the programs that a trial had: a copy that a closure or a loop reads. But the types get wider in valid code. With `start::Any`, a function has `start isa Int || return 0`, `total = start` and a loop with `total = total + item`. Its result
   type is `Int`, and with the wide type it is `Any`. Then its callers get open calls too, and a number in `total` gets a box. How often ProjecturEd has this form is not counted. I do not propose it, because it makes valid code slower.
 - *Form 2: the variable gets the wide type only when its values have two types that do not join,* where the error stands today. A program that is valid today keeps its types and its code. The checker must keep the type of `size` beside the type of the value, for each assignment from a variable.
-  - *What it changes:* decision P8 of the owner says that a variable with values of two types is an error, because the error shows a mistake. With `size::Any`, `first = size` and then `first = "none"` would lose this error. With a union, only the types that the text of `size` names join, so the form needs the limit: only for a union, and not for `Any`.
+  - *What it changes:* decision P8 of 2026-12-26, which decision 384 replaced on 2027-01-01, says that a variable with values of two types is an error, because the error shows a mistake. With `size::Any`, `first = size` and then `first = "none"` would lose this error. With a union, only the types that the text of `size` names join, so the form needs the limit: only for a union, and not for `Any`.
   - *The price for a reader:* the text of `first = size` does not show that `first` is open. `first::Union{Absent,Int} = size` does.
 - *The answer of the owner* on 2026-12-30 is the rule as it is, because the error names the form to write. Form 2 is a step of its own, with a word of the owner. It is worth its work when the second load of the whole editor, or a later program, has methods that M7 or `isa` refuses.
 
@@ -450,6 +450,9 @@ The runs tested a merge with `main`, and its content is equal to the content of 
 
 ## 9. The sixth join on 2027-01-01
 
+**The sixth join is on `main` since 2027-01-02 00:35,** as 200e2a7c2. The user said "yes, land and push the sixth join when it's green" on 2027-01-01. The last complete run was red only because `reports` used more memory than its limit, and the user said
+"yes, raise the limit to 8,000 MB and push now to main". So the push had no green complete run before it. The rest of this section is the state before that, and its end has the last four runs.
+
 The branch `joined-language-6-next` has the fourth join and the parts of other sessions that came after it. The branch `joined-language-6-both` has the fifth join too, and it is the source of the seed and of the land. It has no seed of its own yet. The branch `joined-language-6-trial` has a seed of one round for runs at GitHub, and no measure comes from it.
 
 **The first complete run at GitHub,** 53127245773, tested 87a64deb2 with the trial seed. 11 jobs were red. The last column names the test that finds the cause on this computer before a run.
@@ -517,3 +520,15 @@ Before the final seed, the `set` of one small function in the library needs a me
 This occurs only with a store without its own server, such as one of the tests. A store that a clone made keeps its server, and a newer version needs a new store. The local branch `old-definitions-get-an-error` gives the method an error in its program instead. It is not part of the join yet.
 
 **How the list of the near files of a change is made now.** Six of these files were red because no list of near files had them. So the list has each test file that names a changed function or a changed field of an answer. It has `ParseCodeTest` for each change of a file that the parser as a library uses. For each changed test in Giulia, such as `LoadTest.gl`, it has the file that runs this test, such as `ServerSaveProgramTest`. For each change of the library, it has the files that count the functions of an executable: `ExecutableSlotsTest`, `BuildTest` and `OpenFieldTest`.
+
+**The last four complete runs at GitHub.** The first one has a trial seed. The other three have the seed of 0c68b19a5, which a clone of 887777f57 wrote.
+
+| Run | Tested | What was red | Cause | Repair |
+| --- | --- | --- | --- | --- |
+| 53182483669 | ad416f9bb | `orders`, seeds 1000 and 1002 | fault 715: `round(x; digits = name)` with a name that has no type stopped the request with a fault in the server | 887777f57 |
+| 53194960543 | f810217c6 | `FirstCallTest` | fault 687: a check called the hook of `run_code` while the compiler of another work was busy | dc53a2e45, 66b212ba2, e82f11777 and c58869ede |
+| 53209078769 | c58869ede | `FieldPlaceTest` | the test read a number that the program never set, so the answer depends on what the memory had before | 310d73a43: each number has a value before a read |
+| 53211970481 | 310d73a43 | `reports`, seed 1000 | 7,028 MB in a process, with a limit of 7,000 MB. 20 jobs were green, no round had a difference, and the workflow stopped the other 14 jobs | 200e2a7c2: the limit is 8,000 MB, and a runner has one process at a time |
+
+**What the next joins do in another way.** One run tested all parts at once, and each of the four runs found one red job. So the next parts come in five groups, and each group has its own run and land. Before a run, the near files of all parts run here on the joined code, and also each file that was red in one of the last five
+runs: one time at full speed, and one time on one processor beside other programs.

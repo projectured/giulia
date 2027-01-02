@@ -1613,7 +1613,7 @@ const LABEL_WRITES = """
     lost_field = replace(OUTER_LABEL, "    label::Int\n" => "")
     new_name = replace(OUTER_LABEL, "label" => "title")
     lost_errors = ["Outer has 1 fields, it gets 2 values", "Outer has no field labelₙ"]
-    for (uses, new, messages) in [(LABEL_READS, lost_field, [lost_errors; "the result of getproperty(Outer, Symbol) is Int, getfield gives Inner"]),
+    for (uses, new, messages) in [(LABEL_READS, lost_field, [lost_errors; "the result of getproperty(Outer, Symbol) is Int, getfield gives Inner, so its type is Any; write `::Any` behind its arguments"]),
                                   (LABEL_READS, new_name, ["Outer has no field labelₙ"]),
                                   (LABEL_WRITES, lost_field, ["Outer has 1 fields, it gets 2 values", "Outer has no field 2", "Outer has no field labelₙ"]),
                                   (LABEL_WRITES, new_name, ["Outer has no field labelₙ"])]

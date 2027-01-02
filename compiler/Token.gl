@@ -401,6 +401,11 @@ function read_number!(lexer::Lexer)
                 while is_digit(peek(lexer, 0))
                     lexer.place = lexer.place + 1
                 end
+            elseif distance == 2
+                # Julia reads `2e-x` as a number without its digits. `2e - x` and `2e` are a product with the variable `e`.
+                lexer.place = lexer.place + distance
+                add_fault!(lexer, "write a digit behind `e-` or `f+` in a number, such as `1e-3`, or a space before the sign, as in `2f - x`", first, lexer.line)
+                return
             end
         end
         if !is_point_after_number_valid(lexer.text, lexer.place - 1)

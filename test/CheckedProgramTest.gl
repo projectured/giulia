@@ -10,11 +10,11 @@ end
 # Whether the function in a slot has no error and needs no definition with an error for its types.
 function is_valid_function(program::Program, slot::String)::Bool
     answer = read_function_answer(program, get_answer_of(program, ASK_FUNCTION, slot))
-    return length(answer.error_messages) == 0 && answer.obstacle == 0
+    return length(answer.error_messages) == 0 && length(answer.obstacles) == 0
 end
 
 function is_valid_check(check::SlotCheck)::Bool
-    return length(check.errors) == 0 && check.blocked_by == ""
+    return length(check.errors) == 0 && length(check.blocked_by) == 0
 end
 
 # The definition whose error stops a run of the function in a slot, or "": the first function that is not valid, in the order of the texts,
@@ -43,7 +43,7 @@ function find_obstacle_slot(checked::CheckedText, slot::String)::String
     end
     check = get_slot_check(checked, first)
     while length(check.errors) == 0
-        check = get_slot_check(checked, check.blocked_by)
+        check = get_slot_check(checked, check.blocked_by[1])
     end
     return check.slot
 end
@@ -87,7 +87,7 @@ function find_first_wrong_block(cases::Vector{BlockCase})::String
             return combine_texts([block_case.text, "=> stopped by ", error_slot])
         end
         # The caller names the definition, which an agent can read.
-        blocked_by = get_slot_check(checked, "g()").blocked_by
+        blocked_by = join_texts(get_slot_check(checked, "g()").blocked_by, ", ")
         if blocked_by != "" && is_made_slot(checked.program.names, get_number!(checked.program.names, blocked_by))
             return combine_texts([block_case.text, "=> blocked by ", blocked_by])
         end
@@ -203,7 +203,7 @@ function find_first_wrong_row(cases::Vector{RowCase})::String
     for row_case in cases
         checked = check_text(combine_texts([row_case.rows, beside]))
         check = get_slot_check(checked, "use(Any)")
-        found = combine_texts([check.blocked_by, "; ", describe_obstacles(checked)])
+        found = combine_texts([join_texts(check.blocked_by, ", "), "; ", describe_obstacles(checked)])
         if length(check.errors) != 0 || found != combine_texts([row_case.blocking, "; use(Any) => ", row_case.obstacle])
             return combine_texts([row_case.rows, "=> ", found])
         end

@@ -90,6 +90,13 @@ function find_open_question_type!(checker::FunctionChecker, node::Node)
     elseif takes_field_name(node.name)
         push!(types, NAME_SYMBOL)
     end
+    return find_open_call_type!(checker, node, types)
+end
+
+# The type of a call of the language with a value of an open type, which goes to a method of the language for such values, such as `language nameof(Any)` or `language sleep(Any)`. The method tests the
+# values in the run, and throws the exception of Julia when none of its tests holds.
+function find_open_call_type!(checker::FunctionChecker, node::Node, types::Vector{Int})
+    names = checker.program.names
     return find_method_result_type!(checker, node, make_selection_slot(names, LANGUAGE_SLOT_START, get_slot!(names, node.name, types)))
 end
 
@@ -325,7 +332,7 @@ end
 
 # Whether a type has a definition `abstract type` in the program.
 function is_own_abstract_type(program::Program, type::Int)
-    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_ABSTRACT_TYPE
+    return is_own_type(program.names, type) && ask_type_kind(program, get_type_name(program.names, type)) == NODE_ABSTRACT_TYPE
 end
 
 # ------------------------------------------------------------------------------------------------------- the answers of the compiler
@@ -431,8 +438,7 @@ end
 
 # Whether a type is a `primitive type` of the program, also without its types in braces.
 function is_primitive_definition(program::Program, type::Int)
-    return is_own_type(program.names, type) && ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT &&
-           is_primitive_type(ask_tree(program, get_type_name(program.names, type)))
+    return is_own_type(program.names, type) && is_primitive_type(ask_type_signature(program, get_type_name(program.names, type)))
 end
 
 # The kind of the definition of a type without its types in braces. Julia defines `Vector` as a struct that can change.
@@ -443,7 +449,7 @@ function get_definition_kind(program::Program, type::Int)
     elseif name == NAME_ABSTRACT_ARRAY
         return NODE_ABSTRACT_TYPE
     end
-    return ask_tree_kind(program, name)
+    return ask_type_kind(program, name)
 end
 
 # Whether a value can have a type itself. A tuple type has such values when each part has.
@@ -842,9 +848,9 @@ function find_subtypes(program::Program, type::Int)
     family = get_type_name(names, type)
     listed = read_lines(program, ask(program, ASK_SUBTYPES, family))
     # A definition can also name the type above it by a constant that is a name for it.
-    type_names = ask_type_names(program)
-    for name in type_names
-        meaning = find_type_meaning(program, name, type_names, Int[])
+    marks = ask_type_name_marks(program)
+    for name in ask_type_names(program)
+        meaning = find_type_meaning(program, name, marks, Int[])
         if meaning != 0 && get_type_name(names, meaning) == family
             for subtype in read_lines(program, ask(program, ASK_SUBTYPES, name))
                 push!(listed, subtype)

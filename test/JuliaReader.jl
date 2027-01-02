@@ -1429,7 +1429,8 @@ function describe_value(value)
         if args[1].args[1] === :(=)
             place, new_value = args[1].args[2:3]
             called = Meta.isexpr(place, :kept) ? place.args[2] : place
-            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS)
+            # `[a; b]`, `[a b]` and `[a b; b a]` are calls of a function of the library too.
+            is_call = Meta.isexpr(called, :call) && !(called.args[1] in OPERATORS) || Meta.isexpr(called, (:vcat, :typed_vcat, :hcat, :typed_hcat))
             check(place isa Symbol || Meta.isexpr(place, :ref) && length(place.args) > 1 || Meta.isexpr(place, :.) || is_call)
             return join_parts("dotted", join_parts("=", describe_value(place), describe_call_value(new_value)))
         end

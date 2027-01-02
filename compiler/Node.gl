@@ -569,11 +569,27 @@ function is_type_definition(node::Node)
     return is_struct(node) || node.kind == NODE_ABSTRACT_TYPE
 end
 
+# Whether a child of a struct says what type it is, and is no part of its body: its supertype, its type parameters, or the bits of a `primitive type`.
+function describes_type(child::Node)
+    return child.kind == NODE_SUPERTYPE || child.kind == NODE_TYPE_PARAMETERS || child.kind == NODE_INTEGER
+end
+
+# The definition of a type without its body.
+function remove_fields(node::Node)
+    parts = Node[]
+    for child in node.children
+        if describes_type(child)
+            push!(parts, child)
+        end
+    end
+    return make_node(node.kind, node.name, parts)
+end
+
 # The body of a struct as a block: its fields, each `global`, and each method inside it. It has the number of the struct, so its notes are those of the struct. A `primitive type` has none.
 function get_field_block(node::Node)
     fields = Node[]
     for child in node.children
-        if child.kind != NODE_SUPERTYPE && child.kind != NODE_TYPE_PARAMETERS && child.kind != NODE_INTEGER
+        if !describes_type(child)
             push!(fields, child)
         end
     end

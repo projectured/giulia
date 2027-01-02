@@ -37,6 +37,9 @@ function get_c_library(names::TextTable, slot::Int)
     return get_text_part(text, find_c_comma(text) + 2, ncodeunits(text) - 2)
 end
 
+# The start of the line with the version of the library in the text of a C function. The line is a comment of LLVM, so the machine code does not depend on the version.
+const LIBRARY_VERSION_START = "; the version of the library is "
+
 # The text for LLVM of the function that gives the address of a C function. The text has the version of the library and what the program
 # declares about the function. So when one of them changes, the slot gets another key, and no result of a test with the old key holds. A call
 # of the C function runs this code first. So at the safety level 2, the code of a function without the pure declaration checks the declaration
@@ -51,7 +54,7 @@ function write_c_function(program::Program, slot::Int)
     file_name = get_text(program.names, value.name)
     version = ask(program, ASK_LIBRARY, value.name)
     bytes = UInt8[]
-    append_text!(bytes, combine_texts(["; the version of the library is ", version, "\n"]))
+    append_text!(bytes, combine_texts([LIBRARY_VERSION_START, version, "\n"]))
     check = ""
     if is_c_function_pure(program, slot)
         append_text!(bytes, "; the result depends only on the arguments\n")

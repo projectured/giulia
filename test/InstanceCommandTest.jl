@@ -2014,8 +2014,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
             @test ask_cells() == ["8", "14", "8", "\"{(, x\""]
             # The errors of a closure, and the fault of one.
             @test ask_errors("keep((x::Int) -> other, values)") == ["there is no variable or constant other"]
-            @test ask_errors("count = 1\nkeep(values) do x::Int\n    count = \"a\"\n    return true\nend") ==
-                  ["count is Int, the value gives String; write `count::Any = …` at its first value"]
+            @test ask_errors("keep(values) do x::Int\n    size::Int = 2\n    size = \"a\"\n    return true\nend") == ["size is Int, the value gives String"]
             @test ask_json(send, "evaluate", "a", "visit((x::Int) -> error(\"no\"), values)")["reason"] == "no"
             # An update gives each closure the code of the newer program.
             set_program!(send, replace(text, "2 * value" => "20 * value"))
@@ -2477,7 +2476,7 @@ end_wait(folder, name = "wait") = touch(joinpath(folder, "$name.go"))
     end
 
     @testset "an instance ends after its pause and with the server" begin
-        with_instance_server(; GIULIA_INSTANCE_PAUSE = "1") do send, server, folder
+        with_instance_server(; GIULIA_INSTANCE_PAUSE = "3") do send, server, folder
             ask_json(send, "start", "main", "a")
             process = only(list_instance_processes(server))
             # A copy has no pause, so it stays, and a copy that ends in another way loses its socket file too.

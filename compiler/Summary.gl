@@ -464,7 +464,7 @@ function make_body_facts(program::Program, slot::Int)::LocalFacts
         return facts
     end
     facts = make_local_facts(length(tree.children[1].children), length(checker.variables))
-    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || checker.obstacle != 0
+    if program.worker.needed != 0 || length(checker.error_nodes) > 0 || length(checker.obstacles) > 0
         facts.is_known = false
         return facts
     end
@@ -2245,7 +2245,7 @@ end
 # with an error: the body of such a method gets no steps, but its conditions keep the errors of their own. A choice only gives one of its values, so it is no such operation. A call of a C
 # function can change the memory of C for each type of its values.
 function takes_unknown_value(checker::FunctionChecker, node::Node)
-    if length(checker.error_nodes) == 0 && checker.obstacle == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
+    if length(checker.error_nodes) == 0 && length(checker.obstacles) == 0 || calls_method(node) || node.kind == NODE_KEPT || node.kind == NODE_STEPS || node.kind == NODE_IF || node.kind == NODE_C_CALL
         return false
     elseif node.kind == NODE_CALL && (node.name == NAME_AND || node.name == NAME_OR)
         return false
@@ -2307,6 +2307,8 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
             add_throw!(facts, checker, NAME_TYPE_ERROR, node)
         elseif node.target == STOP_FIELD
             add_throw!(facts, checker, NAME_FIELD_ERROR, node)
+        elseif node.target == STOP_PARAMETER
+            add_throw!(facts, checker, NAME_UNDEF_VAR_ERROR, node)
         elseif node.target == STOP_INDEX
             add_throw!(facts, checker, NAME_BOUNDS_ERROR, node)
         end
@@ -2317,7 +2319,12 @@ function add_value_steps!(facts::LocalFacts, checker::FunctionChecker, node::Nod
     end
     if kind == NODE_IS_DEFINED
         return 0
-    elseif kind == NODE_NAME
+    elseif kind == NODE_CLOSURE && find_lost_name_in_closure(program.names, node, list_unsure_types(program, checker.slot)) != 0 ||
+           (names_type_in_tree(node) || names_first_type(node) || names_list_type(node)) && (kind != NODE_NAME || node.target == 0) && names_unknown_type(program.names, node.name) &&
+           find_first_name(program.names, node.name, list_unsure_types(program, checker.slot)) != 0
+        add_throw!(facts, checker, NAME_UNDEF_VAR_ERROR, node)
+    end
+    if kind == NODE_NAME
         if node.target != 0 && node.type != 0 && !is_shared_type(program.names, node.type)
             # Behind a test with `isa`, the read of a variable gives a value of the tested type.
             add_box!(facts, checker, get_held_type(checker, node.target), node.type, node)

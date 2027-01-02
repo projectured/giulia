@@ -53,8 +53,12 @@
 #              some give a method a declaration, or a method or a function a set of restrictions: each kept answer is equal to a new one, the
 #              rule of a set agrees with the facts, the code of a method with exact types selects no method and makes no box, and each summary stays
 #              the same when the functions get other names
+#   circles    200 programs with a call that selects its method in the run, each after eight histories of edits that make and break circles of calls: the
+#              functions have the errors of a new program with the same text, and the same functions have an error when the types have other names
 #   lost-types 25 edits that take structs with type parameters away, give them back, change the number of their type parameters, or make them abstract types or
 #              constants, while the program still has the questions about the exact codes for them: each kept answer is equal to a new one
+#   struct-edits 25 edits of a struct that methods, structs and unions of the program name: a new field at the start, in the middle or at the end, another type or no field, another order, supertype, type
+#              parameter or constructor, `mutable` or not, and a method that takes it: each kept answer is equal to a new one
 #   binder     1,500 edits: each name keeps its thing
 #   merges     1,000 edits, requests from older programs and merges: each part has the version that the rules of the merge say. Two branches also each add a struct of one name, and give the types of
 #              two methods the same name
@@ -161,7 +165,9 @@ const COMPARISONS = Dict(
     "memory" => (; helper = "LanguageComparison", short = 16, night = 600, compare = random -> compare_memory_settings(random, 20)),
     "queues" => (; helper = "QueueComparison", short = 8, night = 200, compare = random -> compare_queues(random, 100)),
     "questions" => (; helper = "QuestionComparison", short = 16, night = 1000, compare = random -> compare_questions(random, 75)),
+    "circles" => (; helper = "CircleComparison", short = 16, night = 600, least = "circles" => 20, compare = random -> compare_circles(random, 200)),
     "lost-types" => (; helper = "QuestionComparison", short = 16, night = 600, least = "lost" => 20, compare = random -> compare_lost_types(random, 25)),
+    "struct-edits" => (; helper = "QuestionComparison", short = 16, night = 600, least = "answers" => 1, compare = random -> compare_struct_edits(random, 25)),
     "binder" => (; helper = "BinderComparison", short = 8, night = 500, compare = random -> check_random_edits(random, 1500)),
     "merges" => (; helper = "MergeComparison", short = 16, night = 800, compare = random -> compare_merges(random, 1000)),
     "loads" => (; helper = "LoadComparison", short = 200, night = 3500, compare = random -> compare_loads(random, 200)),
@@ -224,8 +230,8 @@ const OUTPUT_OF_A_ROUND = 200_000
 # the whole compiler, and tests changed compilers. A process of `questions` holds the compiler as a program, 1.7 GB. The program that a round edits keeps all that
 # its edits make, 25 to 32 MB for each one, so a round has only 75 edits, and the process needs up to 5.6 GB. A fault that needs a longer chain of edits
 # does not show here. A round of `instances` needs up to 4.6 GB. With these numbers, a runner of GitHub, which has 16 GB, has two processes. A process of
-# `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
-const MEMORY_OF_KINDS = Dict("reports" => 5, "harmless" => 8, "questions" => 6.5, "lost-types" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
+# `reports` needs up to 6.3 GB. A process of `harmless` needs up to 7.1 GB, so a runner has only one. The kinds with the number 4 start servers that build programs or many holders, up to 4.3 GB in a process, and a runner has three processes: with four, `builds` left 318 MB.
+const MEMORY_OF_KINDS = Dict("reports" => 6.5, "harmless" => 8, "questions" => 6.5, "lost-types" => 4, "struct-edits" => 4, "instances" => 5.5, "builds" => 4, "git-merges" => 4, "kills" => 4, "own-edits" => 3, "program-changes" => 3)
 find_process_count(kind::String) = find_process_count(get(MEMORY_OF_KINDS, kind, 1) * MEMORY_OF_A_PROCESS)
 # The most memory that a process can use, in MB, and the kinds with a limit of their own. The first check of the whole compiler takes 5.1 GB of a round of `harmless`.
 const MEMORY_LIMIT = 7000

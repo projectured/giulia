@@ -146,7 +146,7 @@ end
 # Add the statements that write the element of `value` for each place into the list.
 function add_store_loop!(call::DottedCall, value::Node)
     call.shape = make_dotted_name!(call)
-    is_operation = is_dotted_operation(value)
+    is_operation = is_dotted_operation(call, value)
     element = make_dotted_element!(call, value)
     steps = [make_dotted_assignment(call, call.shape, make_library_call(call, DOTTED_SHAPE, [make_hidden_node(call, call.target)]))]
     for shape in call.shapes
@@ -197,7 +197,7 @@ function make_dotted_steps(program::Program, variables::Vector{Int}, node::Node)
         end
         push!(call.steps, element)
         return make_place_node(node, NODE_STEPS, 0, call.steps)
-    elseif !is_dotted_operation(node)
+    elseif !is_dotted_operation(call, node)
         add_shape_step!(call.steps, call)
         push!(call.steps, make_dotted_result!(call, element))
         return make_place_node(node, NODE_STEPS, 0, call.steps)
@@ -214,7 +214,7 @@ end
 
 # The call of the function for one place. A function without a value gives `nothing`.
 function make_dotted_element!(call::DottedCall, node::Node)
-    if is_dotted_operation(node)
+    if is_dotted_operation(call, node)
         element = change_dotted_operation!(call, node)
     else
         element = change_dotted_values!(call, node.children[1])
@@ -354,7 +354,7 @@ function change_dotted_value!(call::DottedCall, value::Node)::Node
     elseif value.kind == NODE_DOTTED_CALL && !is_dotted_assignment(value)
         others = call.shapes
         call.shapes = Node[]
-        if is_dotted_operation(value)
+        if is_dotted_operation(call, value)
             element = change_dotted_operation!(call, value)
         else
             element = change_dotted_values!(call, value.children[1])
@@ -401,21 +401,25 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------ the arithmetic of ranges
 
-# Whether a call with a dot is a `+`, `-`, `*` or `/` whose values are no other calls with a dot but such ones, and one of them is no literal.
-function is_dotted_operation(node::Node)::Bool
+# Whether a call with a dot is a `+`, `-`, `*` or `/` whose values are no other calls with a dot but such ones, and one of them is no literal. The name of a function or of a type is
+# no range, so a call with one is no such operation.
+function is_dotted_operation(call::DottedCall, node::Node)::Bool
     if node.kind != NODE_DOTTED_CALL || node.children[1].kind != NODE_CALL
         return false
     end
-    call = node.children[1]
-    count = length(call.children)
-    if call.name != NAME_PLUS && call.name != NAME_MINUS && call.name != NAME_TIMES && call.name != NAME_DIVIDE || count > 2 || count == 0 || count == 1 && call.name != NAME_PLUS && call.name != NAME_MINUS
+    operation = node.children[1]
+    count = length(operation.children)
+    if operation.name != NAME_PLUS && operation.name != NAME_MINUS && operation.name != NAME_TIMES && operation.name != NAME_DIVIDE || count > 2 || count == 0 || count == 1 && operation.name != NAME_PLUS && operation.name != NAME_MINUS
         return false
     end
     has_value = false
-    for child in call.children
-        if child.kind == NODE_KEYWORD || child.kind == NODE_SPLAT || child.kind == NODE_DOTTED_CALL && !is_dotted_operation(child)
+    for child in operation.children
+        if child.kind == NODE_KEYWORD || child.kind == NODE_SPLAT || child.kind == NODE_DOTTED_CALL && !is_dotted_operation(call, child)
             return false
         elseif !is_literal(child)
+            if stays_in_call(call, child)
+                return false
+            end
             has_value = true
         end
     end

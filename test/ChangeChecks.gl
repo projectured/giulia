@@ -88,6 +88,33 @@ function check_comparison_of_codes()
     return length(faults) > 0 && !has_text(faults, "")
 end
 
+# The process knows the states that its own edits wrote, and it finds the others in the store. Both ways give the same questions.
+function check_states_of_edits()
+    first = get_first_version()
+    versions = [change_to_text(OTHER_SCALE), make_version(OTHER_SQUARE), make_version("struct Square\n    side::Int\n    name::Int\n    Square(side) = new(side, 0)\nend")]
+    push!(versions, rename_definition("get_scale", "get_size"))
+    for version in versions
+        for old_version in join_numbers([first], versions)
+            if version != old_version
+                check_text(use_program!(() -> compare_state_lists(get_new_code(), old_version, version), get_new_code())::String, "")
+            end
+        end
+    end
+    return true
+end
+
+@noinline function compare_state_lists(new_code::NewCode, old_version::Int, version::Int)::String
+    use_version!(new_code, prepare_version!(new_code, old_version))
+    old_bound = new_code.open.bound
+    use_version!(new_code, prepare_version!(new_code, version))
+    bound = new_code.open.bound
+    if find_value(new_code.written.places, find_check(bound.program.store.store, version)) == 0
+        return "the process does not know the states of its edit"
+    end
+    known = sort_numbers(list_changed_states(new_code.written, old_bound, bound))
+    return length(known) > 0 && has_same_numbers(known, sort_numbers(list_changed_states(make_written_states(), old_bound, bound))) ? "" : "the lists are not the same"
+end
+
 # The callers copy the small function, and its result has another type.
 function check_change_of_copied_function()
     first = get_first_version()
@@ -966,7 +993,7 @@ function check_name_of_renamed_function()
     return check_text(run_text(name, cells, 0), "add_step add_step typeof(add_step) 3")
 end
 
-const CHANGE_CHECKS = Any[check_change_of_function, check_program_version, check_comparison_of_codes,
+const CHANGE_CHECKS = Any[check_change_of_function, check_program_version, check_comparison_of_codes, check_states_of_edits,
                           check_change_of_copied_function, check_names_after_rename, check_name_of_renamed_function, check_change_of_constant, check_change_of_struct, check_change_to_same_version, check_closure_of_version,
                           check_constant_of_old_closure, check_same_closure, check_scoped_value, check_new_scoped_value, check_scoped_value_made_again, check_scoped_value_without_reader, check_scoped_value_of_new_code, check_scoped_value_of_with, check_deleted_function, check_counts_of_function, check_call_of_type, check_task_that_starts_later,
                           check_first_call_after_change, check_texts_of_exceptions, check_new_code_and_changes, check_new_code_and_closures, check_change_from_new_code, check_closure_of_new_code,

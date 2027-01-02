@@ -179,7 +179,7 @@ end
     @test find_first_errors(make_method("zip([1], items)"; arguments = "items::Int")) == ["`zip` takes an array or a tuple behind its first list, items gives Int"]
     @test find_first_errors(make_method("zip([1], \"ab\")")) == ["`zip` takes an array or a tuple behind its first list, the value gives String"]
     @test find_first_errors(make_method("zip([1], [2], Stack([1]))")) == ["`zip` takes an array or a tuple behind its first list, Stack gives Stack"]
-    @test find_first_errors(make_method("zip([1], items)")) == ["`zip` needs a value of an exact type, items gives Any; test it with `isa` first"]
+    @test find_first_errors(make_method("zip([1], items)")) == []
     # The variables have the types of the count and of the elements.
     add(values, body) = "function f(items::Vector{String}, sizes::Vector{Int})\n    for (index, item) in $values\n        x = $body\n    end\n    return 0\nend"
     @test find_first_errors(add("enumerate(items)", "index + item")) == ["`+` needs two numbers, it gets Int and String"]

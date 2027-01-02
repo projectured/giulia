@@ -124,6 +124,37 @@ function test_code_text_of_a_function_without_copies_has_its_own_checks()
     return count_checks(twice.text, 0) == 1 && count_checks(small.text, 0) == 0
 end
 
+# The first start of a code names each missing copy of the functions that it calls. So the code starts one more time, and not one time for each copy.
+function test_code_names_all_missing_copies_in_one_start()
+    program = make_program_of_text("""
+        function add_one(count::Int)
+            return count + 1
+        end
+        function add_two(count::Int)
+            return count + 2
+        end
+        function add_three(count::Int)
+            return count + 3
+        end
+        function add_all(count::Int)
+            return add_one(count) + add_two(count) + add_three(count)
+        end
+        """)
+    copies = Int[]
+    for slot in ["add_one(Int)", "add_two(Int)", "add_three(Int)"]
+        copy_number = get_question!(program, ASK_COPY, get_number!(program.names, slot))
+        set_question_state!(program, copy_number, STATE_NEW)
+        push!(copies, copy_number)
+    end
+    compute_record!(program, get_question!(program, ASK_CODE, get_number!(program.names, "add_all(Int)")))
+    missing = [program.worker.needed]
+    for number in program.worker.also_needed
+        push!(missing, number)
+    end
+    program.worker.needed = 0
+    return missing == copies
+end
+
 # The reader of the slots alone gives the slots that the reader of the whole text gives, also for a function with an error, whose text is "".
 function test_code_slots_are_those_of_the_whole_text()
     program = make_program_of_text(combine_texts([LOOPS_TEXT, "function break_rule()\n    return add_small(1)\nend\n"]))

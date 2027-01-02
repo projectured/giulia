@@ -73,7 +73,7 @@ function compile_fault(name, text)
     (; result_type) = read_answer()
     set_function_text!(COMPILER_PROGRAM, name, text)
     answer, blocks = read_answer(), Pair{Int,Vector{UInt8}}[]
-    if isempty(answer.error_nodes) && answer.obstacle == 0 && answer.result_type == result_type
+    if isempty(answer.error_nodes) && isempty(answer.obstacles) && answer.result_type == result_type
         try
             update_parts!((index, llvm_text) -> push!(blocks, index => make_block(llvm_text)))
         catch exception
@@ -133,7 +133,7 @@ const COMPILER_PARTS = [
     "the closures" => (["Closure", "ClosureCheck"], ["TestProgramTest", "ClosureTest", "DefaultClosureTest", "ListClosureTest", "OperatorValueTest", "ClosureFieldTest", "ClosurePlaceTest", "ClosurePlaceTypeTest"]),
     "the scoped values" => (["ScopedValue", "ComputedConstant"], ["TestProgramTest", "ScopedValueTest", "ComputedConstantTest"]),
     "the values of blocks" => (["BlockValue"], ["TestProgramTest", "BlockValueTest"]),
-    "the calls with a dot" => (["DottedCall"], ["TestProgramTest", "DottedCallTest", "DottedUseTest"]),
+    "the calls with a dot" => (["DottedCall"], ["TestProgramTest", "DottedCallTest", "DottedUseTest", "DottedCheckTest"]),
     "the labels and the jumps" => (["Jump"], ["TestProgramTest", "JumpTest"]),
     "the values of places" => (["PlacedValue"], ["TestProgramTest", "ConvertTest", "ConvertPlaceTest"]),
     "the open arenas" => (["Arena"], ["TestProgramTest", "ArenaTest", "ArenaReportTest", "ArenaInstanceTest"]),
