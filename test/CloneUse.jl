@@ -1,14 +1,16 @@
 # A clone of this commit, as a person makes it, and the start of its server.
 
+using Libdl: Libdl
+
 load_helpers("NewServerUse")
 
 const ROOT_FOLDER = dirname(@__DIR__)
 const SEED_FILES = ["code", "table", "source"]
 const SEED_BLOCKS_FILE = "blocks"
-const SEED_LLVM = 22
+const LLVM_VERSION_FILE = "llvm-version"
 
 "The names of the files of a seed. The seed of a build has no blocks."
-list_seed_files(folder) = isfile(joinpath(folder, SEED_BLOCKS_FILE)) ? [SEED_FILES; SEED_BLOCKS_FILE] : SEED_FILES
+list_seed_files(folder) = filter(name -> isfile(joinpath(folder, name)), [SEED_FILES; LLVM_VERSION_FILE; SEED_BLOCKS_FILE])
 
 # A clone compiles the whole server, one time or two times, so its start can take much longer than a request.
 const CLONE_START_LIMIT = 600
@@ -74,14 +76,11 @@ read_seed_files(folder) = [read(joinpath(folder, name)) for name in SEED_FILES]
 "The hash of the texts for LLVM of all functions of a seed, which its file `blocks` has. It does not depend on the version of LLVM."
 read_texts_hash(folder) = read(joinpath(folder, SEED_BLOCKS_FILE))[33:64]
 
-"""
-The variable that lets a server work with LLVM 22, which makes the seed in git, on a computer whose newest version is another one. So the start of a clone takes the blocks of the seed also there. A run with a chosen
-library keeps it.
-"""
-function choose_seed_llvm()
-    path = "/usr/lib/x86_64-linux-gnu/libLLVM-$SEED_LLVM.so"
-    return "GIULIA_LLVM" => haskey(ENV, "GIULIA_LLVM") || !isfile(path) ? get(ENV, "GIULIA_LLVM", nothing) : path
-end
+"The version of LLVM that made the code of a seed, or of the server of a store."
+read_code_version(folder) = read(joinpath(folder, LLVM_VERSION_FILE), String)
+
+"The versions of LLVM that the system has, as the names of their libraries say."
+list_llvm_numbers() = filter(number -> Libdl.dlopen("libLLVM-$number.so"; throw_error = false) !== nothing, Giulia.LLVM_VERSIONS)
 
 "The version of LLVM that made the blocks of a seed."
 read_seed_version(folder) = VersionNumber(rstrip(String(read(joinpath(folder, SEED_BLOCKS_FILE))[65:80])))

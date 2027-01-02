@@ -1,5 +1,5 @@
-# The seed: the machine code of a server in three files, from which a clone starts. `giulia write-seed` writes them for the program of a branch, and the file `blocks` (`SeedBlocks.gl`). A server
-# that starts from a clone writes the three files into the folder `server` of its store, and then runs this code.
+# The seed: the machine code of a server in three files, from which a clone starts. `giulia write-seed` writes them for the program of a branch, with the version of LLVM that made them in the file
+# `llvm-version` (`Llvm.gl`) and the file `blocks` (`SeedBlocks.gl`). A server that starts from a clone writes the three files and `llvm-version` into the folder `server` of its store, and then runs this code.
 
 const SEED_CODE_FILE = "code"
 const SEED_TABLE_FILE = "table"
@@ -339,6 +339,7 @@ function write_seed(seed::Seed, folder::String)
     if seed.blocks != ""
         write_seed_file(folder, SEED_BLOCKS_FILE, seed.blocks)
     end
+    write_seed_file(folder, LLVM_VERSION_FILE, check_llvm_version(0))
     write_seed_file(folder, SEED_SOURCE_FILE, write_seed_source(seed.source))
 end
 
@@ -434,7 +435,7 @@ function make_server_of_clone(compiler::Int, answer::Int)
     start_reading!(store)
     folder = combine_texts([get_working_folder(), "/", SERVER_FOLDER])
     clone = get_program_folder()
-    if get_code_folder() != combine_texts([folder, "/"])
+    if !has_own_code()
         if !has_file(combine_texts([clone, SERVER_GROUPS_FILE]))
             return 0
         end
@@ -479,6 +480,11 @@ function make_server_of_clone(compiler::Int, answer::Int)
     end
     write_server_seed(seed, folder)
     return START_AGAIN
+end
+
+# Whether the code of this server lies in its store, and not in a seed.
+function has_own_code()
+    return get_code_folder() == combine_texts([get_working_folder(), "/", SERVER_FOLDER, "/"])
 end
 
 function write_server_seed(seed::Seed, folder::String)
