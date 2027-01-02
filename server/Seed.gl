@@ -1,5 +1,5 @@
-# The seed: the machine code of a server in three files, from which a clone starts. `giulia write-seed` writes them for the program of a branch. A server that
-# starts from a clone writes them into the folder `server` of its store, and then runs this code.
+# The seed: the machine code of a server in three files, from which a clone starts. `giulia write-seed` writes them for the program of a branch, and the file `blocks` (`SeedBlocks.gl`). A server
+# that starts from a clone writes the three files into the folder `server` of its store, and then runs this code.
 
 const SEED_CODE_FILE = "code"
 const SEED_TABLE_FILE = "table"
@@ -25,12 +25,13 @@ struct SeedSource
     part_lines::Vector{String}
 end
 
-# The three files of a seed, and the file `slots` or "". `fault` is the reason when the code could not be made.
+# The three files of a seed, and the files `slots` and `blocks` or "". `fault` is the reason when the code could not be made.
 struct Seed
     code::String
     table::String
     source::SeedSource
     slots::String
+    blocks::String
     fault::String
 end
 
@@ -74,9 +75,14 @@ function compute_compiler_hash(source::SeedSource)
     return compute_text_sha256(combine_texts(texts))
 end
 
+# The file `source` of the code that this server runs.
+function read_running_source()
+    return read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
+end
+
 # The hash of what makes the general code in this server: its compiler with the settings, and its machine.
 function compute_maker_hash()
-    source = read_seed_source(read_file(combine_texts([get_code_folder(), SEED_SOURCE_FILE])))
+    source = read_running_source()
     return compute_text_sha256(combine_texts([compute_compiler_hash(source), "\n", describe_machine(make_general_processor(), source.blocks)]))
 end
 
@@ -169,23 +175,25 @@ end
 
 # ------------------------------------------------------------------------------------------------------------------------------ the seed
 
-# The seed of the program of a branch: the server that `make_state()` and `advance` of the program are. With `has_tables`, a profile can read the calls of its code.
-function make_seed(bound::BoundProgram, has_tables::Bool)
+# The seed of the program of a branch: the server that `make_state()` and `advance` of the program are. With `has_tables`, a profile can read the calls of its code. With `has_blocks`, a clone can take
+# the blocks of its code.
+function make_seed(bound::BoundProgram, has_tables::Bool, has_blocks::Bool)
     program = bound.program
     store = program.store.store
     entries = find_run_entries(bound, "")
     if entries.reason != ""
-        return Seed("", "", SeedSource("", "", "", String[]), "", show_names(bound, entries.reason))
+        return Seed("", "", SeedSource("", "", "", String[]), "", "", show_names(bound, entries.reason))
     end
     faults = list_faults(bound)
     if length(faults) > 0
-        return Seed("", "", SeedSource("", "", "", String[]), "", describe_faults(bound, "the program has errors", faults))
+        return Seed("", "", SeedSource("", "", "", String[]), "", "", describe_faults(bound, "the program has errors", faults))
     end
     state_type = entries.state_type
     reached = find_reached_slots(program, ASK_DIRECT_CODE, [entries.first_slot, entries.advance_slot])
-    image = make_code_image(program, reached, [combine_texts([state_type, "\n", state_type]), state_type], get_general_target(store), has_tables)
+    signatures = [combine_texts([state_type, "\n", state_type]), state_type]
+    image = make_code_image(program, reached, signatures, get_general_target(store), has_tables)
     if image.fault != ""
-        return Seed("", "", SeedSource("", "", "", String[]), "", image.fault)
+        return Seed("", "", SeedSource("", "", "", String[]), "", "", image.fault)
     end
     parts = make_number_map()
     part_count = 0
@@ -225,7 +233,37 @@ function make_seed(bound::BoundProgram, has_tables::Bool)
     if has_tables
         slots = write_seed_slots(bound, source, reached, image.slot_numbers)
     end
-    return Seed(make_text(image.code), make_text(table), source, slots, "")
+    blocks = ""
+    if has_blocks
+        blocks = make_seed_blocks(program, reached, signatures, image)
+    end
+    return Seed(make_text(image.code), make_text(table), source, slots, blocks, "")
+end
+
+# The text of the file `blocks` for the code of the functions in some slots and the code for some signatures.
+function make_seed_blocks(program::Program, reached::Vector{Int}, signatures::Vector{String}, image::CodeImage)
+    store = program.store.store
+    file = find_code_file(store, image.stored_file)
+    maker = describe_block_maker(check_llvm_version(0), read_running_source().blocks, make_general_processor())
+    slots = make_number_map()
+    for index in 1:length(reached)
+        set_value!(slots, image.slot_numbers[index], reached[index])
+    end
+    text_hashes = String[]
+    offsets = Int[]
+    blocks = Vector{UInt8}[]
+    for index in 1:length(image.numbers)
+        slot = find_value(slots, image.numbers[index])
+        push!(text_hashes, compute_text_sha256(make_code_text!(program, get_slot_kind(program, ASK_DIRECT_CODE, slot), slot)))
+        push!(offsets, image.offsets[index])
+        push!(blocks, read_stored_block(store, file, image.stored_places[index]))
+    end
+    for index in 1:length(signatures)
+        push!(text_hashes, compute_text_sha256(ask(program, ASK_CALLER, get_number!(program.names, signatures[index]))))
+        push!(offsets, image.callers[index])
+        push!(blocks, read_stored_block(store, file, image.stored_places[length(image.numbers) + index]))
+    end
+    return write_seed_blocks(maker, text_hashes, offsets, blocks, make_text(image.code), check_llvm_version(0))
 end
 
 # The text of the file `slots`: the number of the program, its hash, and then a line for each function with its number in the program table and its name in the store.
@@ -244,7 +282,7 @@ function describe_faults(bound::BoundProgram, head::String, faults::Vector{Fault
     texts = [head]
     for fault in faults
         if fault.has_errors
-            for shown in list_errors(bound, fault.slot, fault.is_function)
+            for shown in list_errors(bound, make_shown_circles(), fault.slot, fault.is_function)
                 push!(texts, combine_texts(["\n", shown.slot, ", line ", make_number_text(shown.line), ": ", shown.message]))
             end
         end
@@ -298,6 +336,9 @@ function write_seed(seed::Seed, folder::String)
     if seed.slots != ""
         write_seed_file(folder, SEED_SLOTS_FILE, seed.slots)
     end
+    if seed.blocks != ""
+        write_seed_file(folder, SEED_BLOCKS_FILE, seed.blocks)
+    end
     write_seed_file(folder, SEED_SOURCE_FILE, write_seed_source(seed.source))
 end
 
@@ -325,7 +366,7 @@ end
 
 function read_seed(folder::String)
     return Seed(read_file(combine_texts([folder, "/", SEED_CODE_FILE])), read_file(combine_texts([folder, "/", SEED_TABLE_FILE])),
-                read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "", "")
+                read_seed_source(read_file(combine_texts([folder, "/", SEED_SOURCE_FILE]))), "", "", "")
 end
 
 # The number of the entries of the table of a seed: the second word of its head.
@@ -340,7 +381,8 @@ end
 # `giulia write-seed`.
 function answer_write_seed(store::Store, branch::String, folder::String, has_tables::Bool)
     number = get_branch_program(store, branch)
-    seed = make_seed(open_program(store, number), has_tables)
+    # The code with the tables has other places, and a clone does not start from it.
+    seed = make_seed(open_program(store, number), has_tables, !has_tables)
     if seed.fault != ""
         refuse_request(store, seed.fault)
     end
@@ -349,7 +391,7 @@ function answer_write_seed(store::Store, branch::String, folder::String, has_tab
     open_object!(writer)
     write_number_field!(writer, "program", number)
     write_number_field!(writer, "functions", count_seed_entries(seed))
-    write_number_field!(writer, "bytes", ncodeunits(seed.code) + ncodeunits(seed.table) + ncodeunits(write_seed_source(seed.source)))
+    write_number_field!(writer, "bytes", ncodeunits(seed.code) + ncodeunits(seed.table) + ncodeunits(seed.blocks) + ncodeunits(write_seed_source(seed.source)))
     close_object!(writer)
     return make_answer(true, writer)
 end
@@ -405,7 +447,13 @@ function make_server_of_clone(compiler::Int, answer::Int)
         if is_empty
             write_text(2, combine_texts(["The branch ", SERVER_BRANCH, " was empty. It has the files of ", get_text_part(clone, 1, ncodeunits(clone) - 1), " now.\n"]))
         end
-        write_server_seed(make_seed(open_program(store, number), false), folder)
+        version = check_llvm_version(0)
+        blocks = read_file(combine_texts([get_code_folder(), SEED_BLOCKS_FILE]))
+        store.seed_blocks = read_seed_blocks(version, read_running_source().blocks, read_file(combine_texts([get_code_folder(), SEED_CODE_FILE])), blocks)
+        write_server_seed(make_seed(open_program(store, number), false, false), folder)
+        if blocks != ""
+            write_text(2, describe_seed_use(store.seed_blocks, version))
+        end
         return START_AGAIN
     end
     if find_branch(store, SERVER_BRANCH) == 0
@@ -419,7 +467,7 @@ function make_server_of_clone(compiler::Int, answer::Int)
     if own.source.maker == compute_maker_hash()
         return 0
     end
-    seed = make_seed(bound, false)
+    seed = make_seed(bound, false, false)
     if has_same_code(seed, own)
         write_server_seed(seed, folder)
         return 0

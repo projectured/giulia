@@ -524,9 +524,8 @@ const SUPERTYPE_CALLS = [
     ("Pair(a, b)", [], ["Point(1), 1"]),
     ("Int(a)", [], ["\"a\", 1", "[1], 1", "Point(1), 1", ":b, 1"]),
     ("invoke(double, Tuple{Int}, a)", ["2.5, 1", "Point(1), 1"], []),
-    ("true && get_one(a)", ["1, 1"], []),
-    ("true && length(a)", ["Row(1), 1"], ["Point(1), 1"]),
-    ("true && a[b]", ["Row(1), 1"], ["Point(1), 1", "Row(1), :b"]),
+    ("true && length(a)", [], ["Point(1), 1"]),
+    ("true && a[b]", [], ["Point(1), 1", "Row(1), :b"]),
     ("for part in length(a) end", ["Row(1), 1"], ["Point(1), 1"]),
 ]
 
@@ -567,6 +566,13 @@ end
 @testset "an exact code calls a method that the language has for each value" begin
     calls = ["string(fetch_exact($value))" for value in ("Point(1)", "2", "nothing", "\"b\"", "Money(1)")]
     @test find_call_differences(SUPERTYPE_PROGRAM * "function fetch_exact(a::T) where {T}\n    return fetch(a)\nend\n", calls) == []
+end
+
+# The right value of `&&` can have each type, so an exact code calls the own method there.
+@testset "an exact code gives the right value of && of each type" begin
+    functions = join("function test_$name(a::T, b::S) where {T,S}\n    return true && $value\nend\n" for (name, value) in ("one" => "get_one(a)", "length" => "length(a)", "index" => "a[b]"))
+    calls = ["test_one(1, 1)", "test_one(Point(1), 1)", "test_length(Row(1), 1)", "test_length([1, 2], 1)", "test_index(Row(1), 1)", "test_index([2.5], 1)"]
+    @test find_call_differences(SUPERTYPE_PROGRAM * functions, ["string(typeof($call), $call)" for call in calls]) == []
 end
 
 # The check of a closure finds only after the stops in its block that it never comes back. So a call of it can stand before the stop of another error.

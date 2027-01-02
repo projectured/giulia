@@ -70,7 +70,7 @@ Another agent can edit the branch with `giulia set` at the same time. The proces
 | `merged` | the program of the branch, when it also has edits of others, or 0 |
 | `branch` | the branch, or `""` when no edit changed anything yet |
 | `taken` | the definitions that others changed and that this version has for the first time |
-| `modified` | the functions of the process that get other machine code when the program changes to this version |
+| `modified` | the functions of the process that get other machine code when the program changes to this version. The list is empty when a struct has other fields, because the program [can not change](program-change.md#when-the-program-can-not-change) to such a version |
 
 **When both changed the same definition, the edit is refused.** The message has both texts and the number of the program of the branch, as for `giulia set`. An edit with this number as `from` starts there:
 
@@ -87,6 +87,9 @@ an old text over a new one, and an edit goes away without a word.
 
 `edit_program(text; hook)` calls `hook()` before the edit starts, and then about each 10 ms until the end, as [`run_code`](run-code.md) does. So a program can draw while the compiler works. The hook only draws and looks for a stop: `run_code`,
 `edit_program` and `change_program` throw an exception in it. An exception of the hook stops the edit.
+
+The call before the edit makes the hook ready for this edit. So each edit of a row calls the hook during its work, also just after the program changed. A hook
+that throws an exception in this call stops the edit before it starts.
 
 **A stopped edit leaves the store and the program as they were.** When the store has the edit already, the process takes it back: a branch that the edit made goes away, and another branch gets its program from before. When another
 agent built on the edit in this moment, the branch keeps it, because the work of the other agent needs it. It then counts as an edit of others.

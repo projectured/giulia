@@ -101,6 +101,7 @@ function answer_uses(store::Store, holder::Holder, branch::String, query::QueryP
     number = get_read_program(store, holder, branch)
     bound = open_read_program(store, holder, branch, number)
     part = find_searched_part(bound, query)
+    search = make_use_search(bound, part, query.limit)
     entries = make_answer_entries(query)
     uses = make_json_writer()
     open_uses = make_json_writer()
@@ -114,7 +115,7 @@ function answer_uses(store::Store, holder::Holder, branch::String, query::QueryP
         things = find_sorted_things(bound, reference)
         fields = find_sorted_fields(bound, reference)
         field_uses = FieldUses[]
-        unbound_uses = find_unbound_uses(bound, reference, part, query.limit)
+        unbound_uses = find_unbound_uses(bound, reference, search)
         count = length(things) + length(unbound_uses)
         for field in fields
             found = find_open_field_uses(bound, field, part, query.limit)
@@ -128,7 +129,7 @@ function answer_uses(store::Store, holder::Holder, branch::String, query::QueryP
             if load_thing!(bound, index).kind == KIND_GROUP
                 refuse_request(store, combine_texts([reference, " is a group, and no definition uses a group"]))
             end
-            write_uses!(uses, entries, bound, "thing", show_slot(bound, index), find_uses(bound, index, part, query.limit))
+            write_uses!(uses, entries, bound, "thing", show_slot(bound, index), find_uses(bound, index, search))
         end
         if length(unbound_uses) > 0
             has_unbound = true

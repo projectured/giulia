@@ -64,8 +64,8 @@ function test_answer_of_edit_with_other_result()
     check_text(ask_server(server, ["branch", "agent-a", "main"]), "{\"branch\": \"agent-a\", \"program\": 2}\n")
     check_text(edit_example(server, "agent-a", "set", String[], "function wrap(position::Int)\n    return \"a\"\nend"), "{\"program\": 3, \"changes\": [{\"slot\": \"wrap(Int)\", \"change\": \"changed\", \"version\": {\"old\": 1, \"new\": 2}, \"function_version\": {\"old\": 1, \"new\": 2}, \"result\": {\"old\": \"Int\", \"new\": \"String\"}, \"callers\": [\"advance(State)\", \"test_wrap()\"]}], \"errors\": [{\"slot\": \"advance(State)\", \"line\": 2, \"message\": \"field position needs Int, wrap(Int) gives String\"}, {\"slot\": \"test_wrap()\", \"line\": 2, \"message\": \"`+` needs two numbers, it gets String and Int\"}], \"blocked_count\": 2, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     check_text(ask_server(server, ["test", "agent-a"]), "{\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled\": [], \"ran\": []}\n")
-    check_text(ask_server(server, ["show", "agent-a", "advance(State)"]), "{\"program\": 3, \"slot\": \"advance(State)\", \"group\": \"main.gl\", \"text\": \"function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend\", \"result\": null, \"callers\": [\"test_advance()\", \"test_second_step()\"], \"errors\": [{\"line\": 2, \"message\": \"field position needs Int, wrap(Int) gives String\"}], \"blocked_by\": null}\n")
-    check_text(ask_server(server, ["show", "main", "State"]), "{\"program\": 2, \"slot\": \"State\", \"group\": \"main.gl\", \"text\": \"struct State\\n    position::Int\\n    speed::Int\\nend\", \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "agent-a", "advance(State)"]), "{\"program\": 3, \"slot\": \"advance(State)\", \"group\": \"main.gl\", \"text\": \"function advance(state::State)\\n    return State(wrap(state.position + state.speed), state.speed)\\nend\", \"result\": null, \"callers\": [\"test_advance()\", \"test_second_step()\"], \"errors\": [{\"line\": 2, \"message\": \"field position needs Int, wrap(Int) gives String\"}], \"blocked_by\": []}\n")
+    check_text(ask_server(server, ["show", "main", "State"]), "{\"program\": 2, \"slot\": \"State\", \"group\": \"main.gl\", \"text\": \"struct State\\n    position::Int\\n    speed::Int\\nend\", \"errors\": [], \"blocked_by\": []}\n")
     check_text(hide_numbers(edit_example(server, "agent-a", "delete", ["wrap"], "")), "{\"program\": 4, \"changes\": [{\"slot\": \"wrapₙ(Int)\", \"change\": \"removed\", \"result\": {\"old\": \"String\", \"new\": null}, \"callers\": [\"advance(State)\", \"test_wrap()\"]}], \"errors\": [{\"slot\": \"advance(State)\", \"line\": 2, \"message\": \"wrapₙ was deleted\"}, {\"slot\": \"test_wrap()\", \"line\": 2, \"message\": \"wrapₙ was deleted\"}], \"blocked_count\": 2, \"tests\": {\"passed\": 1, \"problems\": [], \"blocked\": [{\"test\": \"test_advance()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_second_step()\", \"error_in\": \"advance(State)\"}, {\"test\": \"test_wrap()\", \"error_in\": \"test_wrap()\"}], \"compiled_count\": 0, \"ran_count\": 0}}\n")
     end_test_server(server)
     return true
@@ -305,7 +305,7 @@ function test_method_brings_deleted_struct_back()
     server = make_point_server()
     edit_example(server, "agent", "delete", ["Point"], "")
     check_text(ask_good(server, ["set", "agent", "--from", "2"], "function Point(x::Bool)\n    return Point(1, Side(2))\nend\n"), "{\"program\": 4, \"merged\": {\"program\": 5, \"with\": 3}, \"changes\": [{\"slot\": \"Point\", \"change\": \"added\", \"version\": 2}, {\"slot\": \"Point(Bool)\", \"change\": \"added\", \"version\": 1, \"result\": {\"old\": null, \"new\": \"Point\"}, \"callers\": []}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
-    check_text(ask_server(server, ["show", "agent", "Point"]), "{\"program\": 5, \"slot\": \"Point\", \"group\": \"main.gl\", \"text\": \"struct Point\\n    x::Int\\n    y::Side\\nend\", \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "agent", "Point"]), "{\"program\": 5, \"slot\": \"Point\", \"group\": \"main.gl\", \"text\": \"struct Point\\n    x::Int\\n    y::Side\\nend\", \"errors\": [], \"blocked_by\": []}\n")
     check_text(ask_server(server, ["show", "agent", "--numbers"]), "# program 5, groups: main.gl\n\n# group main.gl\n\nstruct Side₁\n    s₆::Int\nend\n\nstruct Point₃\n    x₇::Int\n    y₈::Side\nend\n\nconst quiet₄ = restrictions(!writes)\n\nkeeps(f₅, quiet)\n\nfunction f₅(x::Int)\n    return x\nend\n\nfunction Point₃(x::Bool)\n    return Point(1, Side(2))\nend\n")
     end_test_server(server)
     return true
@@ -334,8 +334,8 @@ function test_merge_gives_abstract_type_method()
     change_good(server, "agent", "set", String[], "abstract type Shape₁ end\n")
     change_good(server, "main", "set", String[], "function Shape(good::Bool)\n    return 1\nend\n")
     check_text(ask_good(server, ["merge", "agent", "main"], ""), "{\"program\": 6, \"changes\": [{\"slot\": \"Shape\", \"change\": \"changed\", \"version\": {\"old\": 3, \"new\": 4}}], \"errors\": [], \"blocked_count\": 0, \"tests\": {\"passed\": 0, \"problems\": [], \"blocked\": [], \"compiled_count\": 0, \"ran_count\": 0}}\n")
-    check_text(ask_server(server, ["show", "main", "Shape"]), "{\"program\": 6, \"slot\": \"Shape\", \"group\": \"main.gl\", \"text\": \"abstract type Shape end\", \"errors\": [], \"blocked_by\": null}\n")
-    check_text(ask_server(server, ["show", "main", "Shape(Bool)"]), "{\"program\": 6, \"slot\": \"Shape(Bool)\", \"group\": \"main.gl\", \"text\": \"function Shape(good::Bool)\\n    return 1\\nend\", \"result\": \"Int\", \"callers\": [], \"errors\": [], \"blocked_by\": null}\n")
+    check_text(ask_server(server, ["show", "main", "Shape"]), "{\"program\": 6, \"slot\": \"Shape\", \"group\": \"main.gl\", \"text\": \"abstract type Shape end\", \"errors\": [], \"blocked_by\": []}\n")
+    check_text(ask_server(server, ["show", "main", "Shape(Bool)"]), "{\"program\": 6, \"slot\": \"Shape(Bool)\", \"group\": \"main.gl\", \"text\": \"function Shape(good::Bool)\\n    return 1\\nend\", \"result\": \"Int\", \"callers\": [], \"errors\": [], \"blocked_by\": []}\n")
     check_parts(set_main(server, "function test_shape()\n    return Shape(true) == 1\nend\n"), ["\"passed\": 1, "])
     check_text(ask_server(server, ["uses", "main", "Shape(Bool)"]), "{\"program\": 7, \"uses\": [{\"thing\": \"Shape(Bool)\", \"definitions\": [{\"slot\": \"test_shape()\", \"lines\": [\"return Shape(true) == 1\"]}]}]}\n")
     check_text(ask_server(server, ["uses", "main", "Shape"]), "{\"program\": 7, \"uses\": [{\"thing\": \"Shape\", \"definitions\": [{\"slot\": \"get_shape(Shape)\", \"lines\": [\"function get_shape(shape::Shape)\"]}, {\"slot\": \"test_shape()\", \"lines\": [\"return Shape(true) == 1\"]}]}]}\n")
@@ -434,7 +434,7 @@ end
 
 # What `show` says about the errors of a definition.
 function check_shown_end(server::TestServer, reference::String, errors::String, blocked_by::String)::Bool
-    return check_parts(ask_server(server, ["show", "main", reference]), [combine_texts(["\"errors\": [", errors, "], \"blocked_by\": ", blocked_by, "}\n"])])
+    return check_parts(ask_server(server, ["show", "main", reference]), [combine_texts(["\"errors\": [", errors, "], \"blocked_by\": [", blocked_by, "]}\n"])])
 end
 
 # A call can select the default constructor of a struct with an error, and then the struct blocks its function. The compiler makes this constructor, so no question
@@ -486,7 +486,7 @@ function test_method_with_error_beside_valid_method()
         end
         """, ["{\"slot\": \"measure(Box, Int)\", \"line\": 2, \"message\": \"there is no function or struct no_such_function\"}", "\"blocked_count\": 1, "])
     check_shown_end(server, "label", "", "\"measure(Box, Int)\"")
-    check_shown_end(server, "measure(Shape, Int)", "", "null")
+    check_shown_end(server, "measure(Shape, Int)", "", "")
     end_test_server(server)
     return true
 end

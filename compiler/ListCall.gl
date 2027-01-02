@@ -123,7 +123,7 @@ function check_listed_name!(checker::FunctionChecker, node::Node)
     if node.name == 0 || is_language_name(node.name) || names_unknown_type(names, node.name) || length(list_methods(program, node.name)) > 0
         return true
     elseif stands_for_type(program, node.name) && is_wrong_type(program, node.name)
-        set_obstacle!(checker, node.name, node)
+        add_obstacle!(checker, node.name, node)
     else
         add_missing_function!(checker, node, get_slot!(names, node.name, [make_repeated_part(names, NAME_ANY)]))
     end
@@ -1026,7 +1026,7 @@ function make_winner_stop(program::Program, start::String, methods::Vector{Int})
     for method in methods
         push!(texts, get_text(program.names, get_shown_method(program.names, method)))
     end
-    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts(["the language does not know which method Julia takes: ", start, " fits ", join_texts(texts, " and "),
+    stop = make_node(NODE_STOP, get_number!(program.names, combine_texts(["the language does not know which method Julia takes: ", start, " fits ", make_shown_list(texts, " and "),
         ", and none of them accepts fewer types"])), Node[])
     stop.target = STOP_NOT_YET
     return stop
@@ -1306,7 +1306,7 @@ function compute_spread_result_type(program::Program, slot::Int)
     answer = read_function_answer(program, text)
     if length(answer.error_messages) > 0
         return make_call_error([answer.error_messages[1]])
-    elseif answer.obstacle != 0
+    elseif length(answer.obstacles) > 0
         return ""
     elseif answer.result_type == NAME_NOTHING && is_spread_without_end(program, slot, tree, answer)
         return NEVER_RESULT

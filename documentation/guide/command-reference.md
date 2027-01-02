@@ -176,6 +176,14 @@ listed even if its methods changed in the same way.
 
 `show` has no limit, because its output is meant to be changed and sent back. See [the edits by text](#the-edits-by-text) for its form.
 
+For a single definition, the answer has the fields `errors` and `blocked_by`. `errors` lists the errors of the definition itself. If it has none but cannot run because of an error elsewhere, `blocked_by`
+lists every definition with such an error, sorted by name. Otherwise the list is empty.
+
+```
+$ giulia show main draw_all
+{"program": 4, "slot": "draw_all(Shape)", "group": "main.gl", "text": "…", "result": null, "callers": [], "errors": [], "blocked_by": ["draw(Ball)", "draw(Box)"]}
+```
+
 ### The versions of a definition
 
 A method, a function, a struct, an abstract type, a constant and the call of a macro have versions: 1, 2, 3 and so on. An edit gives a definition a new version when it changes what the definition says:
@@ -338,6 +346,7 @@ giulia set main --from 2 < new-text      # a `wrap` with another limit
   one with a written value, such as `const LIMIT = 640`, does not. If the type changed, `callers` lists the definitions that use the function or the constant.
 - **`errors`** has every error in the program, and `blocked_count` is the number of other functions that cannot run because of them. `load` reports both as well. The list also has an error in a method that
   no call names, if a call can select the method while the program runs: for example, a method that the program stores as a function in a field of type `Any`.
+- **A message that lists names** lists them alphabetically. A long list stops after ten names and ends with the number of names left out, such as `and 24 others`.
 - **`compiled_count` and `ran_count`** are only numbers, because agents seldom need the names. `giulia test` prints them.
 - **`move`** runs no tests, because it changes no code.
 - **`rename`** runs tests only if [a field is found while the program runs](../package/compiler/language.md#a-field-of-a-value-of-an-open-type), by the old or new name or by a name that is a value. A new name

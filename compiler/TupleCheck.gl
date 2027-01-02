@@ -494,7 +494,7 @@ function add_loop_parts!(checker::FunctionChecker, loop::Node, type::Int)
     put_elements_call!(checker, loop, type, length(places))
     for index in 1:length(places)
         if !is_unused_name(checker.program.names, places[index].name)
-            places[index].target = add_given_variable!(checker, places[index].name, types[index], loop.number)
+            places[index].target = add_loop_variable!(checker, loop, places[index].name, types[index], index)
         end
     end
 end
@@ -679,15 +679,18 @@ function check_tuple_selection!(checker::FunctionChecker, node::Node, call::Int)
         if has_values && has_number(written, place)
             continue
         elseif types[place] != 0 && is_run_tuple(program, types[place]) && !is_open_type(program, types[place])
+            texts = String[]
             for possible in find_possible_methods(program, call)
                 method = get_positional_slot(names, possible)
                 method_type = get_method_types(program, method)[place]
                 needs_test = !has_number(written, place) && needs_tuple_test(program, types[place], method_type)
                 if needs_test || needs_tuple_type(program, method, place)
-                    add_check_error!(checker, node, combine_texts(["the selection of ", get_text(names, get_shown_method(names, method)), " for a value of the type ", get_text(names, types[place]),
-                        NOT_IN_RUN_YET]))
-                    return false
+                    push!(texts, get_text(names, get_shown_method(names, method)))
                 end
+            end
+            if length(texts) > 0
+                add_check_error!(checker, node, combine_texts(["the selection of ", make_shown_list(texts, " and "), " for a value of the type ", get_text(names, types[place]), NOT_IN_RUN_YET]))
+                return false
             end
         end
     end
@@ -700,14 +703,12 @@ function reads_parts(program::Program, method::Int, place::Int, type::Int)
     if !can_hold_tuple(program.names, type)
         return false
     end
-    return needs_tuple_test(program, type, get_method_types(program, method)[place]) || gives_part_types(program, method, place)
+    return needs_tuple_test(program, type, get_method_types(program, method)[place]) || can_have_parameters(program, method) && gives_part_types(program, ask_signature(program, method), place)
 end
 
 # Whether a method gives the value at a place the type of a type parameter that must also fit at another place, as `T` in `f(pair::T, list::Vector{T}) where {T}`. A value with the type
 # `Vector{T}` is no tuple, so the types in a tuple say nothing about `list`. Nor do they for `range::R` with the limit `R<:AbstractRange{T}`.
-function shares_parameter(program::Program, method::Int, place::Int)
-    names = program.names
-    signature = ask_signature(program, method)
+function shares_parameter(names::TextTable, signature::MethodSignature, place::Int)
     for parameter in signature.parameters
         if count_uses(names, signature.types[place], parameter.name, USE_ALONE) != 0 && is_tied_parameter(names, signature, parameter) && can_be_tuple_parameter(names, signature, parameter)
             return true
@@ -758,17 +759,32 @@ function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
     if !has_run_tuple(program, types)
         return false
     end
-    written = list_written_places(program.names, call)
     has_values = find_known_method(program, call) != 0 || binds_by_values(program, call)
+    places = Int[]                           # those of the values that can be a tuple
+    for place in 1:length(types)
+        if (has_values || is_open_type(program, types[place])) && can_hold_tuple(program.names, types[place])
+            push!(places, place)
+        end
+    end
+    if length(places) == 0
+        return false
+    end
+    written = list_written_places(program.names, call)
+    # A call can have thousands of methods, so this asks for the types and for the signature of each method one time.
     for method in methods
         positional = get_positional_slot(program.names, method)
-        for place in 1:length(types)
-            if !is_open_type(program, types[place]) && !has_values
-                continue
-            elseif has_number(written, place) && can_hold_tuple(program.names, types[place]) && gives_part_types(program, positional, place)
+        method_types = get_method_types(program, positional)
+        for place in places
+            if !has_number(written, place) && needs_tuple_test(program, types[place], method_types[place])
                 return true
-            elseif !has_number(written, place) && reads_parts(program, positional, place, types[place])
-                return true
+            end
+        end
+        if can_have_parameters(program, positional)
+            signature = ask_signature(program, positional)
+            for place in places
+                if gives_part_types(program, signature, place)
+                    return true
+                end
             end
         end
     end
@@ -776,10 +792,9 @@ function selects_by_parts(program::Program, call::Int, methods::Vector{Int})
 end
 
 # Whether the types in a tuple at a place give a type parameter of a method, as `T` in `f(pair::Tuple{T,Int}) where {T}`, or one that another place must agree with.
-function gives_part_types(program::Program, method::Int, place::Int)
+function gives_part_types(program::Program, signature::MethodSignature, place::Int)
     names = program.names
-    signature = ask_signature(program, method)
-    if shares_parameter(program, method, place)
+    if shares_parameter(names, signature, place)
         return true
     elseif !names_tuple(names, signature.types[place])
         return false

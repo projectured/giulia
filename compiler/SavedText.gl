@@ -75,14 +75,15 @@ end
 # The groups in the order of the names of their files. The name of a file has the number of the group when another group has this name too.
 function list_group_files(bound::BoundProgram)
     indices = load_groups!(bound)
+    counts = make_number_map()               # for each name, plus 1, how many groups have it
+    for index in indices
+        key = load_thing!(bound, index).name + 1
+        set_value!(counts, key, find_value(counts, key) + 1)
+    end
     files = GroupFile[]
     for index in indices
-        is_shared = false
-        for other in indices
-            is_shared = is_shared || other != index && load_thing!(bound, other).name == load_thing!(bound, index).name
-        end
         name = get_thing_name(bound, index)
-        if is_shared
+        if find_value(counts, load_thing!(bound, index).name + 1) > 1
             name = get_exact_name(bound, index)
         end
         push!(files, GroupFile(name, index))

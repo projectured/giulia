@@ -97,8 +97,8 @@ end
         # The limit of `P` blocks the method, and the exact code has an error of its own. In the second program the method has the error, so it blocks the exact code.
         item_text = "struct Item\n size::Absent\nend\nfunction count_items(size::Int) where {P<:Item}\n return count_items(8)\nend\n"
         error_text = "function count_items(size::Int) where {P}\n count_items(8)\n return missing_name(size)\nend\n"
-        for (text, messages, obstacle, first_error) in ((item_text, ["count_items(Int) calls itself and has no written result type"], nothing, "Item"),
-                                                        (error_text, [], "count_items(Int)", "count_items(Int)"))
+        for (text, messages, obstacles, first_error) in ((item_text, ["count_items(Int) calls itself and has no written result type"], [], "Item"),
+                                                        (error_text, [], ["count_items(Int)"], "count_items(Int)"))
             checked = make_checked_program(make_program(text))
             again = @lock Giulia.COMPILER_LOCK begin
                 questions = Giulia.use_questions!(checked)
@@ -106,7 +106,7 @@ end
                 Giulia.make_made_check(questions, slot)
             end
             for check in (checked.checks[slot], again)
-                @test ([error.message for error in check.errors], check.blocked_by) == (messages, obstacle)
+                @test ([error.message for error in check.errors], check.blocked_by) == (messages, obstacles)
             end
             @test Giulia.find_obstacles(checked.checks)["count_items(Int)"] == first_error
         end
@@ -114,7 +114,7 @@ end
         text = "struct Box{T}\n value::T\nend\nfunction count_all(value::T) where {T}\n if value isa Int\n  return missing_name(value)\n end\n return count_all(Box(1))\nend\n" *
                "function test_all()\n count_all(\"a\")\n return true\nend\n"
         checks = check_program(make_program(text))
-        @test checks["test_all()"].blocked_by == "count_all(Any) where {Box{Int}}"
+        @test checks["test_all()"].blocked_by == ["count_all(Any) where {Box{Int}}"]
         @test Giulia.find_obstacles(checks)["test_all()"] == "count_all(Any)"
         # The type is right first, and an edit brings the error.
         before = make_checked_program(make_program(replace(item_text, "Absent" => "Int")))

@@ -389,12 +389,46 @@ never hold for the types of the values, such as `x isa Label` for `x::Int`, neve
 
 A variable that gets values of two types has the wider of the two types, or a union with `Nothing`, as in `best = nothing` and later
 `best = label`. The wider type can come first or later: `sizes = [1]` and then `sizes = find_sizes(count)::Union{Nothing,Vector{Int}}` gives
-`Union{Nothing,Vector{Int}}`. Two other types are an error, and the error names the form that takes both:
+`Union{Nothing,Vector{Int}}`. Two other types have the nearest type above both, as `typejoin` of Julia gives it ([decision 384](../../design/architecture-decisions.md#384-values-of-two-types-have-the-type-of-typejoin-and-a-warning)):
+
+| Values | Type |
+|---|---|
+| `1` and `2.5` | `Real` |
+| `Circle(1)` and `Square(1)` | `Shape` |
+| `[1]` and `["a"]` | `Vector` |
+| `(1, "a")` and `(2, 3)` | `Tuple{Int,Any}` |
+| `1` and `"none"`, two addresses | `Any` |
+| `nothing`, `1` and `2.5` | `Union{Nothing,Real}` |
+
+No value changes: after `limit = 1` and then `limit = 2.5`, the value is `1` or `2.5`, and `typeof(limit)` is `Int` or `Float64`, as in Julia. The second value gives a warning, because it can be a mistake, and because the code of a call with such a
+variable selects its method in the run. The warning names the two types, the type that comes out, and the form that says it in the text. This form has no warning:
 
 ```julia
 limit = 1
-limit = "none"                               # limit is Int, the value gives String; write `limit::Any = …` at its first value
+limit = "none"                               # limit is Int, the value gives String, so its type is Any; write `limit::Any = …` at its first value
 ```
+
+The result of a method without a written result type has the same rule for the values of its `return` lines, and so has [an `if` as a value](#a-block-with-a-value):
+
+```julia
+function make_shape(is_round)
+    is_round && return Circle(1)
+    return Square(2)                         # the result of make_shape(Any) is Circle, Square gives Square, so its type is Shape; write `::Shape` behind its arguments
+end
+```
+
+A closure can have results of two types without a warning, and so can a method with type parameters, where a test such as `T === Int` can choose the result.
+
+The value of `a && b` is `false` or the value of `b`, and that of `a || b` is `true` or the value of `b`, as in Julia. So `b` can have each type, and the whole value has the type of a `Bool` and of `b`:
+
+```julia
+function read_retry(stream, text)
+    retry = tryparse(Int, text)
+    return retry !== nothing && (stream.retry = retry)      # the result of read_retry(Any, Any) is Bool or Int, so its type is Integer; write `::Integer` behind its arguments
+end
+```
+
+In a condition, such as `if a && b`, a `b` whose type is never `Bool` is an error, because Julia throws a `TypeError` there each time that `b` runs.
 
 In a loop, a value can hold the value before it, as in `n = (n, 1)`. Each value then has another type. When the type of the variable has more than 6 types inside each other and still grows,
 the variable gets a type without braces, such as `Tuple`. Julia widens earlier, at about 3 types inside each other. The run knows the type of each value, so `typeof(n)` is that of Julia.
@@ -899,8 +933,8 @@ total = add(first, (reset!(box); box.count))    # `(a; b)` is `begin a; b end` i
 
 - **The value of a block** is that of its last statement. A loop, a `println` and an empty block give `nothing`, and so does an `if` without an `else` whose test is `false`. A call of a function that gives no value is an error at the end of
   such a block, as at each other place of a value.
-- **The paths give one type,** by the rule of [a variable](#the-type-of-a-variable): the wider one of two types, or a union with `Nothing`. `test ? 1 : "a"` is an error, and so is `test ? 1 : 2.0`. For two other types, write `value::Any = 1` and then
-  `value = "a"` in the paths of an `if`. A `return` with more than one path has the rule of the result of a function.
+- **The paths give one type,** by the rule of [a variable](#the-type-of-a-variable). So `test ? 1 : 2.0` is a `Real`, `test ? 1 : "a"` is an `Any`, and each of the two gives a warning. `value::Real = test ? 1 : 2.0` says the type, and has no warning.
+  A `return` with more than one path has the rule of the result of a function.
 - **A path that ends with `return`, `break`, `continue` or an exception gives no type,** so `size = isempty(items) ? error("no items") : length(items)` is an `Int`.
 - **A `return` in such a block leaves the function,** and a `break` leaves the loop around the block. The test of a `while` and the values of a `for` hold no `break` and no `continue`, because Julia ends the loop of this test or of these values there, and not the one around it.
 - **The check of a test holds in its path,** as in an `if`: `label !== nothing ? label.name : ""`.
@@ -2254,7 +2288,7 @@ end
   type `Tuple{Vararg{Step}}`. With a `String` in the place of `walk`, the type is `Tuple`.
 - **`steps[2]` has the type of this part** when the type says it, as the `Int` of `Tuple{Int,Vararg{String}}[1]`. `steps[place]` and the variable of a loop have the type that all parts have, or `Any`.
 - **An index outside of the tuple** throws a `BoundsError` with the tuple and the number, and so does `first, second = steps` with too few parts.
-- **A variable can get tuples with different counts.** `()` and then `(steps..., 1)` give it the type `Tuple{Vararg{Int}}`, because all parts have one type. `(1, name)` and `(name,)` give it the type `Tuple`.
+- **A variable can get tuples with different counts.** `()` and then `(steps..., 1)` give it the type `Tuple{Vararg{Int}}`, because all parts have one type. `(1, name)` and `(name,)` give it the type `Tuple{Any,Vararg{String}}`, as `typejoin` of Julia does.
 - **A field, an element and a result with such a type take each tuple that fits,** and change no part. For `(1, 2.0)` in a field of the type `Tuple{Vararg{Int}}`, which Julia changes into `(1, 2)`, the run ends, and no
   `catch` takes this end.
 - **A method can have the type `Tuple`,** as `pick(steps::Tuple)`, beside `pick(options::NamedTuple)` and `pick(value)`.
@@ -3881,7 +3915,7 @@ end
 | `` `getfield` needs a value whose fields have names, …`` | `getfield((1, 2), name)`, `setfield!((1, 2), :a, 3)` |
 | `` `getproperty` finds a field by its name; …`` | a number in a function that finds a field or a property, but for `getfield`, `isdefined` and `fieldtype`: `getproperty(label, 1)`, `setfield!(counter, 1, 5)` |
 | `` `getfield` takes no Task, because Julia has other fields there than the language; …`` | `getfield(task, :state)`, `fieldnames(Base.Condition)` |
-| ``limit is Int, the value gives String; write `limit::Any = …` at its first value``, ``item is Int, text gives String; give the new value another name`` | a second value of [a variable](#the-type-of-a-variable) whose type has no common one with the type of the variable. An argument and the variable of a loop get the second message. The type of a loop variable is that of all items, also of those that the loop gets later in the function |
+| ``limit is Int, the value gives String, so its type is Any; write `limit::Any = …` at its first value``, ``item is Int, text gives String, so its type is Any; give the new value another name`` | a warning: a second value of [a variable](#the-type-of-a-variable) has another type. An argument and the variable of a loop get the second message. The type of a loop variable is that of all items, also of those that the loop gets later in the function |
 | ``the field total is Int, the value gives Float64; `setfield!` changes no value into the type of the field`` | `setfield!(counter, :total, 1.0)` |
 | `` `hasfield` needs a type, label gives Label`` | a value in the place of a type; `typeof(label)` gives its type |
 | ``Label has no field depth`` | `getfield(label, :depth)`, `fieldtype(Label, :depth)`, `fieldtype(Label, 3)`, and each symbol that held the number of a field which is gone |
@@ -4261,8 +4295,9 @@ end
 - `invoke` of a struct with the default constructor is refused.
 - In an `invoke`, the value at the place of `typeof(x)` is `x` itself, when `x` has an open type.
 - A warning for two methods without a winner comes from the meets of the call and two methods. It can name meets where a third method wins
-  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call gets warnings for at most 64 lists of meets.
+  for each list of exact types below them, as `Test.detect_ambiguities` of Julia does. A call with more than 64 lists of meets gets a warning that names none of them.
 - The print of a union names its members with `Missing` and `Nothing` first and the others in the order of their names. Julia puts the types without fields
   first, then the types whose values hold no pointer, and then the others, each group in the order of the names.
-- The language takes no union that a variable makes from two types, except a union with `Nothing`. [`name::Type = value`](#the-type-of-a-variable) names one.
+- A variable with values of two types has the type of `typejoin`, such as `Real`, and no union, except one with `Nothing`. The compiler of Julia can know `Union{Float64,Int}` there. A program sees no difference in the values and their types. Only a place that
+  needs an exact type refuses the variable. [`name::Union{Float64,Int} = value`](#the-type-of-a-variable) names the union.
 - Julia takes the type of a variable at a later value too, such as `limit = 1` and then `limit::Any = "none"`, and at a part of `a::Int, b = pair`. Both are refused.

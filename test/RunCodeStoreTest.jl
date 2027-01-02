@@ -68,11 +68,11 @@ const WRONG_TEXTS = ["foo + 1" => "! UndefVarError UndefVarError: `foo` not defi
                 give(text) = @test first(send("set", "text"; input = text)) == 0
                 @test first(send("branch", "text", "main")) == 0
                 give("const COMPILER_HASH = \"another version\"\n\nfunction open_own_store()\n    return 1\nend\n\nfunction start()\n    println(open_own_store())\n    return\nend\n")
-                @test first(send("merge", "giulia-compiler", "text", "--known", "--with-used")) == 0
+                @test first(send("merge", "giulia-compiler", "text", "--known", "--with-used"; limit = 120)) == 0
                 code, answer = build()
                 @test code == 1 && contains(answer, "its compiler came in as a text, so a merge can not change it. Give the branch its text without the groups that `giulia list giulia-compiler --all` names") || (println(answer); false)
                 # A second compiler beside the first one.
-                @test first(send("merge", "giulia-compiler", "text", "--only", "open_own_store", "COMPILER_HASH", "--with-used")) == 0
+                @test first(send("merge", "giulia-compiler", "text", "--only", "open_own_store", "COMPILER_HASH", "--with-used"; limit = 120)) == 0
                 code, answer = build()
                 @test code == 1 && contains(answer, r"The other version is that of COMPILER_HASH[₀-₉]+") || (println(answer); false)
                 name = match(r"COMPILER_HASH[₀-₉]+", answer).match

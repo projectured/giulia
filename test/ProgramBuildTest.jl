@@ -67,6 +67,7 @@ end
         end
         rm(new_path; force = true)
         @test run_step("hook", branch, start) == ["built"] && read(path) == bytes && readdir(home) == ["counter"]
+        @test run_step("picture", branch, start) == ["built true"] && read(path) == bytes
 
         # The store is not at its place. The first call of a process says so too.
         mv(store, store * "-moved")
