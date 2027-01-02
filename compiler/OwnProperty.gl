@@ -228,7 +228,7 @@ function compute_property_body(program::Program, slot::Int)
         return ""
     end
     drop_written_type!(tree)
-    return write_checker_answer(program, slot, check_tree(program, slot, tree, false, false))
+    return write_checker_answer(program, slot, check_tree(program, slot, tree, false, has_unknown_struct(program, slot)))
 end
 
 # --------------------------------------------------------------------------------------------------------------------------------- the check

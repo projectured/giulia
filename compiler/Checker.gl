@@ -555,8 +555,10 @@ function write_checker_answer(program::Program, slot::Int, checker::FunctionChec
         end
     elseif length(checker.error_nodes) == 0 && length(checker.obstacles) == 0
         answer.result_type = checker.result_type
-        answer.code = write_function_code(checker, false)
-        answer.closures = list_closure_answers(checker)
+        if !checker.has_unknown_types
+            answer.code = write_function_code(checker, false)
+            answer.closures = list_closure_answers(checker)
+        end
     end
     return write_function_answer(program, answer)
 end
@@ -828,8 +830,8 @@ function make_checker(program::Program, slot::Int, tree::Node, is_request::Bool,
         type = find_function_name(program, slot)
         closure_number = get_closure_number(program.names, type)
         closure_method = get_closure_method(program.names, type)
-    elseif has_unknown_types
-        # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types.
+    elseif has_unknown_types && !is_exact_slot(program.names, slot)
+        # Each exact code of the method has closures of its own, so the types of the closures in the own check of the method are unknown types. An exact slot with unknown types names them itself.
         closure_method = make_exact_slot(program.names, slot, [get_hidden_type(program.names)])
     end
     return FunctionChecker(program, slot, tree, Int[], Int[], Int[], Int[], Vector{Int}[], Int[], Int[], Int[], Int[], known_types, Int[], Int[], Int[], Bool[], Int[], Int[], Layout[], Int[], Int[],
@@ -845,7 +847,7 @@ function check_function(program::Program, slot::Int, tree::Node)
     if drops_written_type(program, slot, tree)
         drop_written_type!(tree)
     end
-    return check_tree(program, slot, tree, false, false)
+    return check_tree(program, slot, tree, false, has_unknown_struct(program, slot))
 end
 
 # The same for the code of a function or of a request, or for the own check of a method with type parameters.
@@ -2656,8 +2658,8 @@ function can_hold(checker::FunctionChecker, node::Node, is_true::Bool)::Bool
                 return true                        # the run process compares them
             end
             return is_run_type(checker, type) || is_run_type(checker, other) || is_same == (type == other)
-        elseif runs_exact_code(checker) && node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL
-            # In the code of a property method for one name, the name is a symbol.
+        elseif node.children[1].kind == NODE_SYMBOL && node.children[2].kind == NODE_SYMBOL && (runs_exact_code(checker) || has_unknown_struct(checker.program, checker.slot))
+            # In the code of a property method for one name, the name is a symbol, also when the struct has an unknown type.
             return is_same == (node.children[1].name == node.children[2].name)
         end
     elseif node.name == NAME_HASFIELD && runs_exact_code(checker) && node.children[2].kind == NODE_FIELD_NAME && node.type == NAME_BOOL &&
