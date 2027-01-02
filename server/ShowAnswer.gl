@@ -494,14 +494,7 @@ function read_possible_slots!(search::CallerSearch, selection::Int)
     program = search.bound.program
     if find_value(search.read_calls, selection) == 0
         set_value!(search.read_calls, selection, 1)
-        needed = program.store.needed_slots
-        is_current = needed.change_count == program.change_count
         place = find_reached_slots!(program, find_answer_number!(program, ASK_POSSIBLE_SLOTS, get_inner_slot(program.names, selection)), LINE_SLOTS)
-        if is_current
-            # The question can answer other questions, but it changes no answer that the search for the needed slots read. Without this line each call here starts that search again, and it
-            # looks at each function of the program.
-            needed.change_count = program.change_count
-        end
         table = program.store.reached_slots
         for index in place + 1:place + table.numbers[place]
             add_to_slot_list!(search.calls, table.numbers[index], selection)

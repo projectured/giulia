@@ -15,7 +15,7 @@ function find_wrong_edit(program::String, edits::Vector{ErrorEdit})::String
     wrong = ""
     for edit in edits
         found = String[]
-        difference = compare_edit!(server, EditCounts(0, 0, 0, 0), edit.text, found)
+        difference = compare_edit!(server, EditCounts(0, 0, 0, 0, 0), edit.text, found)
         if wrong == "" && (difference != "" || join_texts(sort_shown_texts(found), ", ") != edit.errors)
             wrong = combine_texts([edit.text, "\nbrings [", join_texts(found, ", "), "] ", difference])
         end
@@ -70,7 +70,7 @@ function test_error_behind_keywords_needs_no_search()
                              "\n\nfunction draw(item::Line; scale::Int = 1)::Int\n    return item.size\nend\n\nfunction draw_each(items::Vector{Any})\n    for item in items\n        draw(item; scale = 2)\n    end\n    return\nend\n"])
     server = make_test_server()
     set_main(server, program)
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     for text in [fill("missing_name"), fill("size"), draw("fill_disc(item.size, scale)"), draw("fill_disc(item.size)")]
         check_text(compare_edit!(server, counts, text, String[]), "")
     end
@@ -80,7 +80,7 @@ function test_error_behind_keywords_needs_no_search()
 end
 
 function check_random_edits(seed::Int)::Bool
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     check_text(compare_random_edits!(counts, seed, 40), "")
     if counts.new_needs < 2
         error(combine_texts(["only ", make_number_text(counts.new_needs), " of ", make_number_text(counts.edits), " edits give a need to an older error"]))
@@ -100,10 +100,12 @@ end
 
 # The process of a branch keeps the slots of the answers from one edit to the next, and each search finds the same with them as without them.
 function check_kept_slots(seed::Int)::Bool
-    counts = EditCounts(0, 0, 0, 0)
+    counts = EditCounts(0, 0, 0, 0, 0)
     check_text(compare_kept_slots!(counts, seed, 60), "")
     if counts.edits < 30 || counts.with_errors < 10
         error(combine_texts(["only ", make_number_text(counts.edits), " of 60 requests change the program, and ", make_number_text(counts.with_errors), " leave an error"]))
+    elseif counts.kept_searches < counts.edits
+        error(combine_texts(["only ", make_number_text(counts.kept_searches), " searches stayed in ", make_number_text(counts.edits), " edits"]))
     end
     return true
 end

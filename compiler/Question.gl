@@ -528,6 +528,7 @@ function continue_answer!(program::Program, open::OpenQuestion)::Int
                 program.order_marks[number] = UInt8(MARK_CONFIRMED)
             end
             program.change_count = program.change_count + 1
+            note_answer!(program, question, false)
             return 0
         end
         set_question_state!(program, number, STATE_NEW)
@@ -701,6 +702,7 @@ function set_answer!(program::Program, number::Int, reads::Vector{Int}, answer::
     # The possible slots of a call come from other answers, which count.
     if question.kind != ASK_POSSIBLE_SLOTS
         program.change_count = program.change_count + 1
+        note_answer!(program, question, question.answer != 0 && question.answer != answer)
     end
     if question.answer != answer
         is_first = question.answer == 0
@@ -842,6 +844,7 @@ function set_input!(program::Program, kind::Int, name::Int, text::String)
         count_replaced_answer!(program, question.answer)
         question.answer = answer
         program.change_count = program.change_count + 1
+        note_answer!(program, question, true)
         push!(program.changed_inputs, number)
         add_answered!(program, number)
     end
