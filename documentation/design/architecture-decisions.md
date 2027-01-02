@@ -339,9 +339,13 @@ Data that can change, and a struct of more than two words, is behind a pointer.
 
 - **Why:** a new field at the end reaches only the functions that make the value. In 400 commits of projectured,
   111 new fields were at the end and 24 at another place.
+- **Built: an answer that needs no field reads the definition without the fields.** A selection, the test of a subtype and the check of a name need the kind of a type, its supertype and its type
+  parameters. The question `ASK_SIGNATURE` gives them, and a new field does not change its answer ([questions.md](../package/compiler/questions.md)). A constructor call, `fieldnames` and each other
+  answer that needs the fields read the tree or the layout.
 - **Rejected:** a read of the whole struct, which reached each function that used any field.
 - **Shown by:** [count-hard-features.jl](../../probe/count-hard-features.jl) and
-  [count-editor-edits.jl](../../probe/count-editor-edits.jl).
+  [count-editor-edits.jl](../../probe/count-editor-edits.jl), "a new field starts only the checks that need the fields" in [QuestionTest.gl](../../test/QuestionTest.gl), and the random edits of the
+  comparison `struct-edits`.
 
 ## 22. The compiler finds the type of an open call, and a promise is possible
 
