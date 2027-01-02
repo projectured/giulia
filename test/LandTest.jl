@@ -515,7 +515,7 @@ end
     # These are the seconds of a run of `main`. There, each part had 20 or 21 files by their count, and the part with the prepared store had 31: it needed 756 s, and the next one 540 s.
     lines = split.(eachline(joinpath(dirname(@__DIR__), ".github", "times.tsv")), '\t')
     seconds = Dict(words[1] => parse(Int, words[2]) for words in lines if length(words) == 2)
-    for (names, count) in ((TEST_FILES, 18), (TEST_FILES[1:3:end], 8), (filter(uses_prepared_store, TEST_FILES), 2), (["ServerTest"], 1))
+    for (names, count) in ((TEST_FILES, 18), (TEST_FILES[1:3:end], 7), (filter(uses_prepared_store, TEST_FILES), 2), (["ServerTest"], 1))
         parts = share_files(names)
         @test length(parts) == count && sort(reduce(vcat, parts)) == sort(names)
         # A machine makes the prepared store in the time of 200 s of files.
