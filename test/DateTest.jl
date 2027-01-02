@@ -138,7 +138,7 @@ const TEXTS_AND_FORMATS = [[("22 Oct 2026", "d u y"), ("22 oct 2026", "d u y"), 
                            ("7;5", "H:M"), ("1.5", "S.s"), ("1.05", "S.s"), ("1.0505", "S.s"), ("1.0500", "S.s"), ("10512", "SSsss"), ("day 5", "\\d\\a\\y d"), ("dau 5", "\\d\\a\\y d"), ("5é7", "déH"), ("5", "d d"), ("5 6", "d d"), ("+5-1", "y-m"),
                            ("1 2", "m m")]; [(text, "yyyy-mm-ddTHH:MM:SS") for text in MOMENT_TEXTS]; [(text, "") for text in MOMENT_TEXTS]]
 
-const READ_TIMES = [[write_loop("$name(text, form)", "(text, form)", repr(TEXTS_AND_FORMATS)) for name in ("read_moment", "read_day", "read_moment_with_form", "read_day_with_form")]; write_body("DateTime(rstrip(\"2026-10-22T07:12:00Z\", 'Z'), \"yyyy-mm-ddTHH:MM:SS\")")]
+const READ_TIMES = [[write_loop("string($name(text, form), \" | \", $(name)_with_form(text, form))", "(text, form)", repr(TEXTS_AND_FORMATS)) for name in ("read_moment", "read_day")]; write_body("DateTime(rstrip(\"2026-10-22T07:12:00Z\", 'Z'), \"yyyy-mm-ddTHH:MM:SS\")")]
 
 const COMPARED_TIMES = ["a = Date(2026, 11, 24)\nb = Date(1950, 1, 2)\nc = DateTime(2026, 11, 24)\ne = DateTime(2026, 11, 24, 0, 0, 0, 1)\n" * write_body(call) for call in (
     "(a == b, a == c, c == a, a == e, a != b, isequal(a, c), hash(a) == hash(c), a === Date(2026, 11, 24))", "(a < b, b < a, a < c, a < e, e > a, a <= c, isless(b, e))", "[string(x) for x in sort([a, b])], [string(x) for x in sort([e, c])]",
