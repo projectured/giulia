@@ -341,7 +341,7 @@ function has_map_name(program::Program, slot::Int)::Bool
 end
 
 function is_map_name(program::Program, name::Int)::Bool
-    return !is_language_name(name) && ask_shown_name(program, name) == "map"
+    return !is_language_name(name) && ask(program, ASK_NAME_ROLE, name) == ROLE_MAP
 end
 
 # The types for which Julia has more constructors than the library and the language, such as the one of `Set("aba")` and of `UnitRange(1, 2.5)`.
