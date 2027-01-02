@@ -843,7 +843,18 @@ has_same_types(generator, callee) =
     any(other -> other.name == callee.name && !isempty(intersect(list_method_types(other), list_method_types(callee))), generator.functions)
 
 """
-A function, whose last arguments can have a default value, and which can have keywords. A function with the types of another one gets another name.
+Whether the compiler can refuse a call that leaves out an argument when `callee` gets its name from an earlier function. A default value of an open type selects among all methods of the name in the
+run. So each of them must give a value, and the body of a later method can make a circle of calls without a known result type.
+"""
+function can_refuse_default(generator, callee)
+    generator.open_share > 0 || return false
+    methods = filter(other -> other.name == callee.name, generator.functions)
+    return any(other -> other.default_count > 0, methods) || callee.default_count > 0 && callee.result_type != "" && any(other -> other.result_type == "", methods)
+end
+
+"""
+A function, whose last arguments can have a default value, and which can have keywords. A function with the types of another one gets another name, and so does one that
+the compiler can refuse with this name.
 """
 function make_function(generator, name, index)
     argument_types = [choose(generator, generator.types) for _ in 1:choose(generator, 0:3)]
@@ -852,7 +863,7 @@ function make_function(generator, name, index)
     result_type = has_chance(generator, 0.15) ? "" : choose(generator, generator.types)
     callee = LanguageFunction(name, argument_types, default_count, keywords, result_type)
     # A call selects among the methods of a name when the program runs only in a family, so a function with an open argument has a name of its own.
-    has_same_types(generator, callee) || !all(is_exact, argument_types) || return make_function_text(generator, callee)
+    has_same_types(generator, callee) || can_refuse_default(generator, callee) || !all(is_exact, argument_types) || return make_function_text(generator, callee)
     return make_function_text(generator, LanguageFunction("g$index", argument_types, default_count, keywords, result_type))
 end
 
@@ -1013,7 +1024,7 @@ function make_run(generator, name, takes_faults = false)
     given = isempty(keywords) ? "" : "; " * join((keyword.name for keyword in keywords), ", ")
     values = ["b$place" for place in 1:count]
     call = has_general_call(generator, callee, values) ? write_general_call(generator, callee, values, given) : write_call(callee.name, values, given)
-    push!(lines, callee.result_type == "" ? call : "result = $call")
+    push!(lines, callee.result_type == "" ? call : "result = $(write_default_call(generator, callee, count, call))")
     callee.result_type == "" || pushfirst!(parts, write_description(callee.result_type, "result", 4))
     body = "    $(join(lines, "\n    "))\n    return join_texts([$(join([parts; "text"], ", "))], \"; \")\n"
     return "function $name(text::String)\n$(takes_faults ? "    try\n$body$FAULT_DESCRIPTION" : body)end\n"
@@ -1411,6 +1422,15 @@ function write_general_call(generator, callee, values, given; is_statement = fal
 end
 
 """
+The text of a call with the first `count` arguments as a value. A default value of an open type selects the method in the run, so the compiler knows no type of a result with a type parameter, and the
+type stands behind such a call.
+"""
+function write_default_call(generator, callee, count, call)
+    has_open_result = count < length(callee.argument_types) && any(other -> other.name == callee.name && has_parameter(other.result_type), generator.functions)
+    return has_open_result ? "($call::$(callee.result_type))" : call
+end
+
+"""
 A call that gives the arguments without a default value and some of the others, each keyword without a default value and some of the others,
 in a random order. The keywords come after a `;` or after a `,`.
 """
@@ -1432,9 +1452,9 @@ function make_call(generator, variables, callee, depth; is_statement = false)
         # A statement can be a call and no value, so it has no test of the type of its result.
         return write_open((values...) -> write_call(callee.name, values), generator, callee.name, is_statement ? "Any" : callee.result_type, values...; is_statement)
     end
-    isempty(given) && return write_call(callee.name, values)
-    separator = has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
-    return "$(callee.name)($(join(values, ", "))$separator$given)"
+    separator = isempty(given) ? "" : has_chance(generator, 0.7) ? "; " : isempty(values) ? "" : ", "
+    call = isempty(given) ? write_call(callee.name, values) : "$(callee.name)($(join(values, ", "))$separator$given)"
+    return is_statement ? call : write_default_call(generator, callee, count, call)
 end
 
 function make_literal(generator, type)
