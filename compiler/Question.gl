@@ -276,16 +276,20 @@ function ask(program::Program, kind::Int, name::Int)
         restore_marks!(program, marks)
         is_known = has_known_answer(program, number)
     end
-    question = program.questions[number]
+    note_read!(program, number)
+    if !is_known
+        return ""
+    end
+    return get_answer_text!(program, program.questions[number].answer)
+end
+
+# Write down that the open question read an answer, or that the caller of the compiler asked for it.
+function note_read!(program::Program, number::Int)
     if length(program.worker.open_reads) > 0
         add_read!(program, number)
     else
         add_asked!(program, number)
     end
-    if !is_known
-        return ""
-    end
-    return get_answer_text!(program, question.answer)
 end
 
 # Write down that the caller of the compiler asked a question. A question whose answer is not newer than the last write of the store needs no entry: the walk over the functions that the tests of
@@ -1902,25 +1906,55 @@ function ask_tree_kind(program::Program, slot::Int)
     return get_byte(text, 1)
 end
 
-# The text of the definition of a type without its fields, or "" for each other name. Most other names are functions, and a function has an empty tree. The caller then reads the tree, and the function gets no second
-# answer. Each of the two reads says whether the name is a type: when a function becomes a type, its tree changes, and when a type goes away, its definition without the fields does.
+# The text of the definition of a type without its fields, or "" for each other name. Most other names are functions, and a function has an empty tree. The open question then reads the tree, and the function gets no
+# second answer. Each of the two reads says whether the name is a type: when a function becomes a type, its tree changes, and when a type goes away, its definition without the fields does.
+#
+# The checker asks this tens of thousands of times in one edit, so a known answer needs one lookup for a type, and one more for a function. Each way runs the same functions of the compiler, because the record of the open
+# question names them and must not depend on what the memory knows.
 function ask_type_text(program::Program, type::Int)::String
-    if has_empty_tree(program, type)
-        return ask(program, ASK_TREE, type)
+    number = find_question(program, ASK_SIGNATURE, type)
+    is_known = number != 0 && has_known_answer(program, number)
+    if is_known
+        text = get_answer_text!(program, program.questions[number].answer)
+        if text != ""
+            note_read!(program, number)
+            return text
+        end
     end
-    return ask(program, ASK_SIGNATURE, type)
+    tree = find_question(program, ASK_TREE, type)
+    if tree != 0 && has_known_answer(program, tree)
+        if get_answer_text!(program, program.questions[tree].answer) == ""
+            note_read!(program, tree)
+            return ""
+        elseif is_known
+            note_read!(program, number)
+            return ""
+        end
+    end
+    marks = copy_marks(program)
+    number = find_type_question!(program, type)
+    restore_marks!(program, marks)
+    note_read!(program, number)
+    if !has_known_answer(program, number)
+        return ""
+    end
+    return get_answer_text!(program, program.questions[number].answer)
 end
 
-# Whether the tree of a name is empty. The open question gets no read from this, so the caller must read an answer that says the same.
-function has_empty_tree(program::Program, name::Int)
-    number = find_question(program, ASK_TREE, name)
-    if number == 0 || !has_known_answer(program, number)
-        marks = copy_marks(program)
-        number = get_question!(program, ASK_TREE, name)
-        prepare_answer!(program, number)
-        restore_marks!(program, marks)
+# The question whose answer `ask_type_text` gives, with this answer: the definition without the fields for a name with a tree, and the tree for each other name. A name whose definition without the fields is known and not
+# empty has a tree, so a server does not load it then.
+function find_type_question!(program::Program, name::Int)
+    number = get_question!(program, ASK_SIGNATURE, name)
+    if get_question_state(program, number) == STATE_VALID && get_answer_text!(program, program.questions[number].answer) != ""
+        return number
     end
-    return get_answer_text!(program, program.questions[number].answer) == ""
+    tree = get_question!(program, ASK_TREE, name)
+    prepare_answer!(program, tree)
+    if get_answer_text!(program, program.questions[tree].answer) == ""
+        return tree
+    end
+    prepare_answer!(program, number)
+    return number
 end
 
 # The kind of the definition of a type, or `NODE_NONE` for each other name. A new field of a struct changes its tree and not this answer. So a question that needs no field asks this, and

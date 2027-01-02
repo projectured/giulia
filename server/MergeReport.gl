@@ -138,7 +138,8 @@ function list_used_things!(known::KnownUses, index::Int)
     while place <= length(codes.numbers)
         uses = list_code_uses!(known, codes.numbers[place])
         for used in uses.things
-            if !is_own_part(known.bound, index, used)
+            # Most things of a code are in the list already, from another code.
+            if find_value(found.is_listed, used) == 0 && !is_own_part(known.bound, index, used)
                 add_number!(found, used)
             end
         end
