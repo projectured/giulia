@@ -424,17 +424,20 @@ end
 # The same is true for the field that a use means. In `entry = Entry(1); entry = read_next(entry); return entry.path`, the variable seems to hold an `Entry` while nobody knows the result type of
 # `read_next`. With the number of the field of `Entry`, the use would keep this field when `read_next` gives a `Leaf` later. So the second check also decides which uses get their field.
 #
+# A value of two types, such as the two results of an `if`, is no error but a warning, and it can come from such a type too. So it gets the second check like an error.
+#
 # The rule of the second check is that of the own check of a method with type parameters: a value without a known type has the hidden type, and what depends on it has no known type too. So an
 # error of the second check holds for each type that these values can have. A function without an obstacle and without an error gets no second check, and no code comes from one.
 
-# Take each error and the field of each use out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
+# Take each error, each value of two types and the field of each use out of a check that its second check does not find. While a function waits for an answer, the compiler checks it again later.
 function drop_unsure_answers!(checker::FunctionChecker)
     program = checker.program
     has_obstacle = length(checker.obstacles) > 0
     has_errors = length(checker.error_nodes) > 0
+    has_messages = has_errors || length(checker.mixed_values) > 0
     if checker.hides_types || !has_obstacle && !has_errors || program.worker.needed != 0 && length(program.worker.circle) == 0
         return
-    elseif !(has_obstacle && has_errors) && !finds_unsure_field(checker)
+    elseif !(has_obstacle && has_messages) && !finds_unsure_field(checker)
         return
     end
     second = make_checker(program, checker.slot, copy_tree(checker.tree), checker.is_request, checker.has_unknown_types, Int[])
@@ -456,6 +459,23 @@ function drop_unsure_answers!(checker::FunctionChecker)
     end
     checker.error_nodes = nodes
     checker.error_messages = messages
+    mixed = MixedValue[]
+    for value in checker.mixed_values
+        if has_mixed_value(second, value)
+            push!(mixed, value)
+        end
+    end
+    checker.mixed_values = mixed
+end
+
+# Whether a check found a value of two types at the same place, with the same types.
+function has_mixed_value(checker::FunctionChecker, found::MixedValue)
+    for value in checker.mixed_values
+        if value.node == found.node && value.part == found.part && value.start == found.start && value.joined == found.joined
+            return true
+        end
+    end
+    return false
 end
 
 # Whether a check found the field of a use whose object can have another type when the types of all values are known.

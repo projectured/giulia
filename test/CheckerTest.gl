@@ -6305,6 +6305,19 @@ function test_checker_gives_no_error_for_a_variable_with_an_unknown_value()
         " found = find(items, n)\n if found === nothing\n found = pick(items)\n end\n return found.size"]) == ""
 end
 
+# Behind a blocked call, nobody knows the type of `items[make_span(n)]`, and the check takes it for one item. So no warning says that it mixes with a list, and two known types still have one.
+function test_checker_warns_only_of_known_types_behind_a_blocked_call()
+    head = combine_texts([make_blocking_text(), "function f(items::Vector{Item}, n::Int)\n broken()\n"])
+    for body in [" rest = n > 1 ? items[make_span(n)] : items\n return length(rest)", " rest = items\n rest = items[make_span(n)]\n return length(rest)",
+                 " if n > 1\n return items[make_span(n)]\n end\n return items"]
+        if find_wrong_messages(combine_texts([head, body, "\nend"]), "f(Vector{Item}, Int)", LineMessage[], LineMessage[]) != ""
+            return false
+        end
+    end
+    warning = LineMessage(4, "count is Int, the value gives String, so its type is Any; write `count::Any = …` at its first value")
+    return find_wrong_messages(combine_texts([head, " count = 0\n count = \"a\"\n return count\nend"]), "f(Vector{Item}, Int)", LineMessage[], [warning]) == ""
+end
+
 # The call of `fail()` never comes back, so the variable is no `nothing` behind it.
 function test_checker_gives_no_error_behind_a_blocked_call_that_never_comes_back()
     text = combine_texts([make_blocking_text(), "function f(item::Union{Nothing,Item})\n broken()\n if item === nothing\n fail()\n end\n for n in item.size\n end\n return item.size\nend\n",
