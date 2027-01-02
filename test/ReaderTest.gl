@@ -1126,6 +1126,7 @@ function test_reader_refuses_a_bad_number()
         make_refused_return("1f39", "does not fit into a `Float32`"),
         make_refused_return("0b1.5", "write `*`"), make_refused_return("2._1", "a digit after the point"),
         make_refused_return("1.+a", "a digit after the point"),
+        make_refused_return("2e-a", "write a digit behind `e-`"), make_refused_return("1.5f+ 1", "write a digit behind `e-`"), make_refused_return("2E- (a)", "write a digit behind `e-`"),
         make_refused_return("1.5.a", "no point right after"), make_refused_return("1e5.a", "no point right after"),
         make_refused_return("-1.5f0.a", "no point right after"), make_refused_return("1.5.", "no point right after"),
         make_refused_return("9223372036854775808", "64 bits"), make_refused_return("-9223372036854775809", "64 bits")])

@@ -87,6 +87,20 @@ load_helpers("LanguageComparison", "LanguageText", "RuleTexts")
         @test compare_readers(texts) == (; accepted = length(texts), rejected = 0, stricter = 0, different = 0)
         @test compare_readers(["function f(a)\n a && 0x1f\n return a\nend"]) == (; accepted = 0, rejected = 1, stricter = 0, different = 0)
     end
+    @testset "a number does not end with the sign of its exponent" begin
+        make_text(value) = "function f(a)\n return $value\nend"
+        taken = ["2e - a", "2f", "2e-1", "2f+1", "1.5E + a", "2e", "a - 2f"]
+        refused = ["2e-a", "2e- a", "102f- (a)", "2E+", "1.5f+ 1", "a * 2f- (a - 1)", "2._5e-a"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
+    @testset "a change with a dot of a joined list" begin
+        make_text(value) = "function f(a, b)\n $value\n return g(a, $value)\nend"
+        taken = ["[a; b] .= 1", "[a\n b].= b", "Int[a; b] .= b"]
+        refused = ["[a, b] .= 1", "[a b] .= 1", "[a b; b a] .= 1"]
+        @test compare_readers(make_text.(taken)) == (; accepted = length(taken), rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(make_text.(refused)) == (; accepted = 0, rejected = length(refused), stricter = 0, different = 0)
+    end
     @testset "a macro call in a value of a loop with two variables is no statement of the loop" begin
         make_text(statement) = "macro m(b, d)\n y = b\n for a in b, c in d\n $statement\n end\n return y\nend"
         values = ["y = b && @log(c)", "y += (b || c && @log c)", "f(a && @log(c))"]
