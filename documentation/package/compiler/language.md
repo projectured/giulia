@@ -2435,7 +2435,9 @@ end
   methods.
 - **A union wins against a type that is above one of its members,** as in Julia, when the types at the other places do not say the opposite. So `f(::List, ::Union{Nothing,List})` wins against `f(::Doc, ::Doc)` and against `f(::Doc...)`
   for two lists, with `List <: Doc`. Each of the two types can name a type parameter that no other argument names: `f(::Union{Row,Nothing})` wins against `f(::AbstractVector{T}) where {T}` for a `Row <: AbstractVector{Int}`,
-  and `f(::Union{Chain{T},Row}) where {T}` wins against `f(::AbstractVector)`.
+  and `f(::Union{Chain{T},Row}) where {T}` wins against `f(::AbstractVector)`. A member below another member does not count: with `Box{T} <: Holder{T}`, the union `Union{Box{Int},Holder{Int}}` is `Holder{Int}`, so
+  `f(::Union{Box{Int},Holder{Int}})` does not win against `f(::Box)`. Julia takes `f(::Box)` for a `Box{Int}`, because the name `Box` is below `Holder`, and here the call is an error that names both methods. A member with the name of the other type counts by what stands in its braces, so `f(::Union{AbstractVector,Nothing})` wins against
+  `f(::AbstractArray{String})`, because the number of its dimensions is known.
 - **A method wins when its type at each place is the same as the other one or below it,** as in Julia, also when a type parameter of the other method names the types of two arguments. So
   `f(::Box{String,V}, ::AbstractString) where {V}` wins against `f(::Box{K,V}, ::K) where {K,V}` for `f(box, "a")`.
 - **A method wins only when it wins against each other method that fits,** as in Julia. Three methods with a part that repeats can have no winner although one of them loses against none.
