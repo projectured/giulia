@@ -1350,6 +1350,16 @@ function test_printer_keeps_each_form_of_a_pattern()
     return true
 end
 
+# A new line beside a pattern is no line of the pattern: one in the parentheses around it, and one before the next sign. So the pattern gets no note for three quotes.
+function test_printer_reads_no_line_of_a_pattern_beside_it()
+    for value in ["(r\"a\"\n\n# c1\n\n).pattern == x", "(\n  # c1\n  s\"a\").substitution", "f(r\"a\"i # c1\n => s\"b\", x)", "f((r\"\"\"a\"\"\"\n), r\"a\nb\" # c1\n)"]
+        if find_printer_fault(wrap_statement(combine_texts(["x = ", value]))) != ""
+            return false
+        end
+    end
+    return true
+end
+
 function test_printer_keeps_where_as_a_name()
     text = "struct Place\n    where::Int\nend\n\nfunction move(place::T, where::Int)::Int where {T}\n    where = where + place.where\n    place.where = -where\n    where > 0 && return where\n    return draw(where; where)\nend\n"
     return print_text(text) == text
