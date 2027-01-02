@@ -1932,7 +1932,8 @@ function ask_supertype(program::Program, type::Int)
     end
     supertype = read_node_start!(reader, program.names).name
     if is_own_type(program.names, supertype)
-        kind = ask_type_kind(program, supertype)
+        # The name without the braces, because `Square{Int}` is no type when `Square` has no type parameter.
+        kind = ask_type_kind(program, get_type_name(program.names, supertype))
         if kind == NODE_STRUCT || kind == NODE_MUTABLE_STRUCT
             return NAME_ANY
         end
