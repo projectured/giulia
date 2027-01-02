@@ -290,7 +290,8 @@ end
                 @test send_all("build", "main", "look_at_shapes()", path, "--safety", "1") && has_readers() == [0] && isempty(list_build_readers(store))
             end
 
-            # Each build has the rows and the bytes of a build that uses nothing of the last one. The last build of a branch can be that of another branch.
+            # Each build has the bytes of a build that uses nothing of the last one, and all of its rows. It can have more: it compares the result type of each changed function with that in the last build.
+            # The last build of a branch can be that of another branch.
             @testset "a build after $name writes the rows that it lacks" for (name, branch, command, text) in [
                     ("an edit of a closure", "main", ["set", "main"], "function make_adder(size::Int)\n    return number::Int -> number - size\nend\n"),
                     ("a new closure", "main", ["set", "main"], "function add_twice(size::Int)::Int\n    add = make_adder(size)\n    take = number::Int -> add(number) * size\n    return take(add(1))\nend\n"),
@@ -306,7 +307,9 @@ end
                 @test send_all("build", branch, "look_at_shapes()", path) && isempty(list_build_readers(store)) && read(path) == bytes
                 run_store_query(store, "DELETE FROM kept_builds")
                 @test send_all("build", branch, "look_at_shapes()", path) && read(path) == bytes
-                @test union(rows, list_build_readers(store)) == new_rows && issubset(list_held_closures(store), new_rows)
+                complete_rows = union(rows, list_build_readers(store))
+                @test issubset(complete_rows, new_rows) && all(((read, reader),) -> reader % KIND_ROOM == ASK_RESULT_TYPE, setdiff(new_rows, complete_rows))
+                @test issubset(list_held_closures(store), new_rows)
             end
         end
     end

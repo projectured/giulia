@@ -238,9 +238,10 @@ Each step lands after its own word of the owner, and step 1 does not land. **Ste
 - [ ] **Step 5: the log of the store stays small,** on the branch `log-of-the-store` ([section 5.1](#51-the-builds-of-the-converted-editor)). *Done when* the log is below 64 MB a few seconds after a `load`, and after the end of a request that reads an old state. **It waits:** the proof run did not show that a large log makes a build slow. Its sure gain is the space on the disk: 1.5 GB after a `load` of the editor, until the next edit.
   - The keeper tried to make the log empty only after 64 MB more. A `load` writes its program in one transaction, so each try before its end failed, and no try came after it.
   - Now the keeper tries again after each second while the log has 64 MB. Such a try waits for nobody, and it comes only when the database has all of the log.
-- [ ] **Step 6: a build writes only the rows that changed,** on the branch `rows-of-a-build`. The coordinator gave the order on 2027-01-02. *Done when* a build after an edit writes the same rows and the same bytes as a complete build, also after an edit that leaves a function out, after a merge and on another branch.
+- [ ] **Step 6: a build writes only the rows that changed,** on the branch `rows-of-a-build`. The coordinator gave the order on 2027-01-02. *Done when* a build after an edit gives the same bytes as a complete build and no row is missing, also after an edit that leaves a function out, after a merge and on another branch.
   - The row of the last build says whether its rows of `build_readers` are in the store. `collect` deletes both together. So a build reads the closures only from the codes that the last build did not have.
   - A second build of the same program writes no row.
+  - A build that uses the last one can write a few rows more than a complete build: it compares the result type of each changed function with that in the last build, and a complete build asks for no such answer. The builds before this step wrote these rows too. Such a row can only make an edit compute one answer more.
 - [ ] **Step 7: the search starts from what the edits changed.** Only a design ([section 5.2](#52-a-design-the-search-starts-from-what-the-edits-changed)). It needs the word of the user.
 
 **What each of the steps 2 to 4 must show:**

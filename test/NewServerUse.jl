@@ -131,6 +131,7 @@ read_struct_number(folder, program, name) = only(row[1] for row in read_new_part
 
 "The number of a question in the store of the server in the language is that of its name, times this, and its kind, as `server/StoredQuestion.gl` says."
 const KIND_ROOM = 64
+const ASK_RESULT_TYPE = 11
 
 """
 The answer of each question in the newest check of a program in a store of the server in the language, by the text of the name of the question and its kind. The

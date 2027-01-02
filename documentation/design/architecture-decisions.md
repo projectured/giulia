@@ -8109,7 +8109,7 @@ on the memory of the program table because it's always possible to switch back u
 - **Cost, for the text of the editor:** 163,066 answers with 1,656,079 reads, which need 26.1 MB, 1.7 % of the store. A build with the compiler needs about 1.3 s more (computed with SQLite from Python). `collect` keeps 62 MB more for each such file.
 - **Rejected: each program makes the list in its memory** at its first edit. Each process then needs at least 13 MB more, and reads all records.
 - **Rejected: an edit compares the code of all functions,** as a build does. This needs 8.0 s for the editor.
-- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl), and the random comparison `build-texts`, which compares the rows after each build with those of a build that uses nothing of the last one.
+- **Shown by:** "the store knows what the code of a program with an own store read" in [OwnStoreTest.jl](../../test/OwnStoreTest.jl), and the random comparison `build-texts`, which compares the rows after each build with those of a build that uses nothing of the last one. No row is missing. A build that uses the last one can have more rows: those of the result types of the changed functions, which only it compares.
 
 ## 348. The key `:compact` makes the text of a float short
 

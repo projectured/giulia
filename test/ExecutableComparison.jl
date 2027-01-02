@@ -567,10 +567,12 @@ function compare_build_texts(random, edit_count)
                     new = build(branch, level)
                     new_rows = union(old_rows, list_rows())
                     row_count += length(new_rows) - length(old_rows)
-                    if kept != new || kept_rows != new_rows
+                    # A build that uses the last one also compares the result types of the changed functions, and those answers can have rows that a complete build does not write.
+                    more_rows = filter(((read, reader),) -> reader % KIND_ROOM != ASK_RESULT_TYPE, setdiff(kept_rows, new_rows))
+                    if kept != new || !issubset(new_rows, kept_rows) || !isempty(more_rows)
                         different += 1
                         println("A build without the kept texts differs, at the level $level.\n$(join(edits, '\n'))\nkept: $(kept.answer)\nnew:  $(new.answer)\nrows that the build did not write: ",
-                                "$(setdiff(new_rows, kept_rows))\nrows of no answer: $(setdiff(kept_rows, new_rows))\n$(last(send("show", branch)))\n")
+                                "$(setdiff(new_rows, kept_rows))\nrows of no answer: $more_rows\n$(last(send("show", branch)))\n")
                     end
                     if new.code == 0
                         built += 1
