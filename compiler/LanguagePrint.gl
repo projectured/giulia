@@ -1414,7 +1414,7 @@ end
 # Whether a type is a `Dict{K,V}` or an `IdDict{K,V}` of the library, by its name, as `is_pair_type` finds a pair.
 function is_dictionary_type(program::Program, type::Int)
     names = program.names
-    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_tree(program, get_type_family(names, type)).kind != NODE_MUTABLE_STRUCT
+    if !has_braces(names, type) || length(get_type_arguments(names, type)) != 2 || ask_type_kind(program, get_type_family(names, type)) != NODE_MUTABLE_STRUCT
         return false
     end
     name = ask_shown_name(program, get_type_family(names, type))

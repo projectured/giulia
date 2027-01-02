@@ -74,6 +74,8 @@ store/giulia help [<command>]
 | see which changes can affect the result of a function | `store/giulia compare main agent-a --reached-by get_total` |
 | list the older versions of a definition, and read one | `store/giulia versions agent-a get_total`, `store/giulia show agent-a get_total --version 2` |
 
+The field `callers` in the output of `show` and `set` leaves out a method with a type parameter that no function calls yet; `store/giulia uses agent-a get_total` gives the complete list.
+
 ## Change
 
 ```

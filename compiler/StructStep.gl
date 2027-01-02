@@ -233,7 +233,7 @@ function can_give_array(program::Program, type::Int)::Bool
     elseif !is_open_type(program, type)
         return !is_other_object(program, type, false)
     end
-    return can_meet(program, type, NAME_VECTOR) || ask_tree_kind(program, get_type_name(program.names, type)) == NODE_STRUCT
+    return can_meet(program, type, NAME_VECTOR) || ask_type_kind(program, get_type_name(program.names, type)) == NODE_STRUCT
 end
 
 # Give each variable of a tree the reads of the arrays that it gets. Return whether a variable has a new read. The block of a closure has variables of its own.
