@@ -1,8 +1,10 @@
 # The project gets a new name
 
-> **Status (2026-12-30):** proposed and deferred. The owner asked for the plan, read the candidates of [section 3](#3-the-name), and said: "Let's keep the plan and I will think about the name more, defer now."
-> No step starts before the owner names the new name and approves the plan.
-> In this plan, `<name>` stands for the new name.
+> **Status (2027-01-02):** the owner decided the name and the ending, and step 2 is in work on the branch `one-script-renames-the-project`.
+> The name (decision 431), exact words: "I'd like to start an agent with the project rename plan, it's mostly automated. I accept the planned name Leia (leia)".
+> The ending (decision 432), exact words: "use .leia".
+> The land of step 3, each push and the rename on GitHub need a word of the owner.
+> In this plan, `<name>` stands for the new name. [Section 8](#8-what-step-2-found) has what step 2 found.
 
 ## 1. The goal
 
@@ -28,6 +30,9 @@ Counted on `main` 818b2872d, and on `main` 0a435ca20 of ProjecturEd.
 | ProjecturEd | 3,708 places in 169 files; 15 file names. About half of the places are in `tool/converter` |
 | commit messages of Giulia | 269 of 6,121 |
 | local branches with work | 113 |
+
+Counted again on 2027-01-02, on `joined-7-group-4` d6fe313ff: 6,172 lines in 802 files have the name, and 8 file names. 437 files have the ending `.gl`. With the ending, the script changes
+11,118 lines in 1,023 files and gives 444 files another name.
 
 These places are more than text:
 
@@ -82,7 +87,9 @@ Before the name is final, the owner says it to some people, and one check of tra
 
 ### 3.3 The question after the name: the file ending
 
-A file of the language ends in `.gl` today. My proposal: the ending follows the name, with the first two letters (`.ro` for Romeo, `.re` for Renata).
+**Decided:** the ending is `.leia` (decision 432). The list of the languages of GitHub does not have this ending, and the search of GitHub finds no file with it (2027-01-02).
+
+A file of the language ends in `.gl` today. The proposal before the decision: the ending follows the name, with the first two letters (`.ro` for Romeo, `.re` for Renata).
 The other way keeps `.gl`. It saves the rename of 350 files, but nobody can say later what `gl` means.
 
 ## 4. What is proposed
@@ -92,7 +99,7 @@ All points are proposals of the assistant.
 | | Proposal | Rejected |
 |---|---|---|
 | 1 | **One script makes the whole rename.** It changes texts, names of files, names in C and the ending. It takes the old and the new name as arguments. | A rename by hand, or by several sessions. It is not possible to do that again on 113 branches. |
-| 2 | **The commit of the rename on `main` has only what the script makes.** The seed and repairs by hand come in commits after it, in the same land. | One commit with all. Then the way of section 5 does not work for the open branches. |
+| 2 | **The commit of the rename on `main` has only what the script makes.** What can be prepared without the new name lands before it, such as the script. The seed and the other repairs by hand come in commits after it, in the same land. | One commit with all. Then the way of section 5 does not work for the open branches. |
 | 3 | **No second name.** The old command, the old variables and stores of before do not work with the new version. The programs of a store go over git, as at each change of the tables until now. | The old names stay for some time. Nobody outside of the team uses them. |
 | 4 | **All plans get the new name too,** also the ones that are done, and also inside of quoted sentences. | The old plans keep the name. Then a search finds one half of the documents with each name. |
 | 5 | **The history of git stays.** Commit messages keep the old name. | A new history. It breaks each branch and each number of a commit in the plans. |
@@ -103,10 +110,10 @@ All points are proposals of the assistant.
 A normal merge gives a conflict at each line that has the name and that the branch changed. The script makes this unnecessary:
 
 ```sh
-git merge before-new-name              # 1. the last commit of main with the old name
-sh probe/new-name.sh <old> <new>       # 2. the script, on the files of the branch
+git merge before-new-name                                   # 1. the last commit of main with the old name
+python3 -I probe/rename-project.py giulia leia gl leia      # 2. the script, on the files of the branch
 git commit -am "the new name"
-git merge -s ours new-name             # 3. the commit of the rename on main
+git merge -s ours new-name                                  # 3. the commit of the rename on main
 ```
 
 Step 3 takes over no text. This is right because of proposal 2: the branch has all of `before-new-name`, and the script made the same changes on it that `new-name` has.
@@ -133,3 +140,82 @@ Step 2 can start at any time after step 1, because it changes nothing for the ot
 - **"Julia" changes by mistake.** The script counts the word "Julia" before and after, and stops when the numbers differ.
 - **A test compares a text with a fixed length.** The near test files of step 2 find this.
 - **Somebody makes a project with the old address on GitHub.** Then GitHub forwards no more. The account belongs to the owner, so only the owner can do this.
+
+## 8. What step 2 found
+
+### 8.1 The script
+
+[rename-project.py](../../probe/rename-project.py) takes four words: the old and the new name, and the old and the new ending. With `--look` it changes nothing. It prints each place that a person must read.
+It works in a checkout without changes, and it needs 5 seconds.
+
+Leia has two letters less than the old name, and `.leia` has two letters more than `.gl`. So these places needed a rule:
+
+| Place | The rule |
+|---|---|
+| the marks of 8 bytes in an executable | Zeros fill the place: `giulia:1` becomes `leia:001`, and `giulia:s` becomes `leia:00s`. |
+| comments and drawings in columns | Lines that had a part in one column still have it in one column. A column moves only when a line has no room. |
+| `library/hash` | The script computes it again. It stops when the old hash does not fit, as after a merge with a conflict in this file. |
+| the last three bytes of the name of a group | The compiler cut them in `Edit.gl` and `Load.gl`. A commit before the script gives the ending one constant, and no code counts its bytes. |
+| `[gj]l` in two patterns of `test/Workers.jl` | The same commit writes both endings. |
+| `seed/code` | It is no text, so the script does not change it. It needs a new build. |
+
+The script leaves the text of this plan as it is, because this plan compares the names.
+
+### 8.2 The repairs by hand after the script
+
+1. **The numbers of the compiler in a program.** The things of the branches `giulia-parser` and `giulia-compiler` get their long numbers from the name of the branch. So they get other numbers, and two tests name one:
+   `ParseCodeTest.jl` and `RunCodeProgramTest.jl`, `~mpczwxw0sc`.
+2. **Three texts that are not true after the script.** The table of the open decisions says that the name `giulia` is close to the name of another tool. Decision 64 says that the owner chose `.gl`. Both need the decisions 431 and 432.
+   The README needs its sentence about the old name.
+3. **The test of proposal 6.**
+4. **The seed.**
+
+**Do not merge the compiler into a program of before.** A program that took the compiler from `giulia-compiler` gets a second compiler from `leia-compiler`, because the numbers differ. No program in git on a local branch
+of this repository or of ProjecturEd took it. Only stores on a disk did, such as the stores of the editor, and the converter fills its store from the beginning.
+
+### 8.3 The open branches
+
+The way of section 5 ran on copies of three branches: `namespaces-on-sixth-join`, `one-program-for-macros` and `struct-change-in-the-editor`. Each one merged `joined-7-group-4` in two ways: with the old names and
+then the script, and with the script and then the merge.
+
+| Branch | Files with a conflict, old names | Files with a conflict, new names | Other files that differ |
+|---|---|---|---|
+| `namespaces-on-sixth-join` | 10 | the same 10 | 0 |
+| `one-program-for-macros` | 2 | the same 2 | 0 |
+| `struct-change-in-the-editor` | 4 | the same 4 | 0 |
+
+The files with a conflict have the same text too, without the lines of git around a conflict and without `library/hash`. So the rename adds no conflict, and it hides none.
+
+Two things for each session:
+
+- **Repair `library/hash` before the script,** when the merge with `before-new-name` changed the library.
+- **Delete what git does not see** in the checkout: `Manifest.toml`, the program `giulia` and the folder `build/`.
+
+### 8.4 The links to other repositories
+
+| What | Broken from | Until |
+|---|---|---|
+| 14 links to files of ProjecturEd with the old name in the name of the file | the land of step 3 | the rename in ProjecturEd |
+| 6 links to this project on GitHub | the land of step 3 | the owner renames the project there |
+
+So the three things happen on one day, in this order: the land of step 3, the project on GitHub, ProjecturEd.
+
+### 8.5 The trial on ProjecturEd
+
+The same script ran on a clone of ProjecturEd, `main` 9986a9206. It changes 3,420 lines in 181 files and gives 57 files another name. A second run changes nothing. The CI needs two things by hand on the day of the rename:
+`tool/converter/giulia-commit`, which the script renames, must name a commit with the new name, and a clone of the language must come from the new address.
+
+### 8.6 The places outside of the repositories
+
+Nobody changes them before the day of the land.
+
+| Place | What |
+|---|---|
+| timers | `giulia-night.timer` and `giulia-budget.timer` with their services in `~/.config/systemd/user` |
+| folders | the main checkout, `giulia-budget` and `giulia-post` beside it, and `~/.local/state/giulia-measures` with the history of the measures |
+| worktrees | 248 folders `giulia…` in the workspace. A folder keeps its name until its branch lands. |
+| scripts of the coordinator | 85 scripts in `/var/tmp/giulia-coordinator-scripts` have the name or the ending, such as `near-files.py`, `library-identities.py` and `check-merges.py` |
+| variables | `GIULIA_SETTINGS`, `GIULIA_SEED`, `GIULIA_SEARCH_EACH` and 24 more in the scripts of the coordinator and in the converter |
+| notes of the sessions | 231 files |
+| ProjecturEd | the converter, its CI, 15 file names |
+| the private programs that are built on ProjecturEd | rules of the converter on 4 branches |
