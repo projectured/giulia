@@ -253,10 +253,14 @@ The small run process comes from [compile.sh](../../../runtime/compile.sh), with
 ## The start and the end of a run
 
 The start is in [Executable.c](../../../runtime/Executable.c). The function `main` of the small run process, in `runtime/ExecutableMain.c`, looks at the end of its own file.
-Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it maps the code, fills the program table, and calls the start function with the arguments of the command line, without the name
+Without the mark, it writes `this file has no program` and ends with exit code 1. With the mark, it asks the system to read the code, maps it, fills the program table, and calls the start function with the arguments of the command line, without the name
 of the file. The array and the texts of the arguments lie outside of the region of memory. They have the numbers of their types before them, as each value of the program, so `isa`, the print and a call with values of open types know them. The region has the size of the memory of the machine, the stack has 8 MB,
 and there is no time limit. When the system gives fewer addresses, because of `ulimit -v` or of `vm.overcommit_memory = 2`, the region gets the half of
 the largest size that the system gives. The other half is for the stack, the C libraries and the memory of C.
+
+**The request for the code** (`request_file_part` in [Program.c](../../../runtime/Program.c)) makes the first start after a while as fast as the next ones. The file is then only on the disk. A start of a large program uses code from each part of the
+file, and without the request it waits for the disk at each such page. The system reads at most its own read ahead for one request, which is 128 kB as a rule, so there is a request for each piece of this size. The run process does not wait for the pieces. A piece
+that is in the memory already costs only a look at its pages.
 
 | How the run ends | Exit code and lines |
 | --- | --- |

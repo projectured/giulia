@@ -14,6 +14,26 @@ function ends_with_stop(process, seconds)
     return timedwait(() -> process_exited(process), seconds; pollint = 0.05) == :ok
 end
 
+"The pages of a file that are in the memory of the system, by their numbers from 1."
+function list_pages_in_memory(path)
+    size = filesize(path)
+    marks = zeros(UInt8, cld(size, 4096))
+    open(path) do file
+        address = ccall(:mmap, Ptr{UInt8}, (Ptr{Cvoid}, Csize_t, Cint, Cint, Cint, Int64), C_NULL, size, 1, 1, fd(file), 0)
+        ccall(:mincore, Cint, (Ptr{UInt8}, Csize_t, Ptr{UInt8}), address, size, marks) == 0 || error("can not ask for the pages of $path")
+        ccall(:munmap, Cint, (Ptr{UInt8}, Csize_t), address, size)
+    end
+    return findall(isodd, marks)
+end
+
+"Takes the pages of a file out of the memory of the system, as they go when other programs need the memory. The file system must be on a disk."
+function drop_pages(path)
+    open(path) do file
+        ccall(:fsync, Cint, (Cint,), fd(file)) == 0 || error("can not write $path to the disk")
+        ccall(:posix_fadvise, Cint, (Cint, Int64, Int64, Cint), fd(file), 0, 0, 4)
+    end
+end
+
 @testset "a program writes its own executable" begin
     mktempdir() do folder
         store, home = joinpath(folder, "store"), mkpath(joinpath(folder, "home"))
@@ -35,6 +55,18 @@ end
         branch = "prepared-tests"
         @test keys(read_branches()) == names
         bytes = read(path)
+
+        # A start asks for the whole code at once when the file is only on the disk. This run ends at once, so it uses a small part of the compiler in its file.
+        mktempdir("/var/tmp") do disk_folder
+            copy = cp(path, joinpath(disk_folder, "counter"))
+            @test timedwait(() -> (drop_pages(copy); isempty(list_pages_in_memory(copy))), 20; pollint = 0.1) == :ok
+            @test readlines(`$copy end counter`) == []
+            # The last 16 bytes of the file name the place of its list, and the words 6 and 7 of the list are the place and the size of the code.
+            list = only(reinterpret(Int, bytes[end-15:end-8]))
+            code_place, code_size = reinterpret(Int, bytes[list+41:list+56])
+            pages = code_place÷4096+1:cld(code_place + code_size, 4096)
+            @test timedwait(() -> issubset(pages, list_pages_in_memory(copy)), 20; pollint = 0.1) == :ok
+        end
 
         @test run_step("wrong") == ["refused"] && read(path) == bytes
         # Two builds in one run, and one of another process.
