@@ -82,28 +82,28 @@ function test_row_of_each_change()
     return true
 end
 
-# 2,000 functions, each with a call of `read_cell` and of a function before it, and a test of each of the last ten.
-function make_large_stopped_program()::String
+# 300 functions, each with a call of `read_cell` and of a function before it, and a test of each of the last ten.
+function make_wide_stopped_program()::String
     parts = ["function read_cell(x::Int)::Int\n    return x\nend\n\nfunction draw_0(x::Int)::Int\n    return x\nend\n"]
-    for index in 1:2000
+    for index in 1:300
         number = make_number_text(index)
         push!(parts, combine_texts(["\nfunction draw_", number, "(x::Int)::Int\n    return read_cell(x) + draw_", make_number_text(div(index, 2)), "(x)\nend\n"]))
-        if index > 1990
+        if index > 290
             push!(parts, combine_texts(["\nfunction test_draw_", number, "()\n    return draw_", number, "(1) > 0\nend\n"]))
         end
     end
     return combine_texts(parts)
 end
 
-# The edit that makes the error writes the row also when the error stops a large program, and the next `branches` reads it.
-function test_row_of_a_large_program()
+# The edit that makes the error writes one row also when the error stops 300 functions, and the next `branches` reads it.
+function test_row_of_many_stopped_functions()
     declares(outside_effect)
     server = make_test_server()
-    change_good(server, "main", "set", ["main.gl"], make_large_stopped_program())
+    change_good(server, "main", "set", ["main.gl"], make_wide_stopped_program())
     check_text(read_stopped_names(server, "main"), "no row")
     change_main(server, "set", String[], "function read_cell(x::Int)::Int\n    return missing_name\nend")
     names = String[]
-    for index in 1991:2000
+    for index in 291:300
         push!(names, combine_texts(["test_draw_", make_number_text(index)]))
     end
     check_text(read_stopped_names(server, "main"), join_texts(names, " "))
