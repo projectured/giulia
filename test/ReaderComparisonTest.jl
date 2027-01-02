@@ -92,7 +92,7 @@ using Random: MersenneTwister
     end
     @testset "the call of a union or of a tuple type is refused only when the text shows the type" begin
         texts(parts) = ["function f(a, b)\n return $type{$part}(b)\nend" for type in ("Union", "Tuple") for part in parts]
-        @test compare_readers(texts(("a", "g(a)", "Nothing,Vector{g(a, 1)}"))) == (; accepted = 6, rejected = 0, stricter = 0, different = 0)
+        @test compare_readers(texts(("a", "g(a)", "a,Nothing", "Nothing,Vector{g(a, 1)}"))) == (; accepted = 8, rejected = 0, stricter = 0, different = 0)
         @test compare_readers(texts(("Int", "Nothing,Vector{Int}"))) == (; accepted = 0, rejected = 4, stricter = 0, different = 0)
     end
     @testset "a number with a base as the last part of a guard is a call" begin
@@ -376,10 +376,12 @@ using Random: MersenneTwister
     @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in locals) == (; accepted = length(locals), different = 0)
     wrong = ["@noinline function (b)\n  return b\n end", "@noinline\ng(b) = b", "x = @noinline g(b) = b", "@noinline b -> b", "@noinline g(1)"]
     @test compare_statements(wrong).accepted == compare_statements(wrong).different == 0
-    # In code, the mark before a short method is a part of the code, as before a long one.
-    codes = ["x = quote\n @noinline g(b) = b\nend", "x = :(@noinline g(b) = b)", "x = quote\n @noinline g(b::Int)::Int = b\n 1\nend", "@m @noinline g(b) = b", "@m(@noinline(g(b) = b))", "@m a @noinline g(b) = b"]
-    @test compare_statements(codes) == (; accepted = length(codes), rejected = 0, stricter = 0, different = 0)
-    @test compare_printed("function f(a)\n $statement\n return x\nend" for statement in codes) == (; accepted = length(codes), different = 0)
+    # In code, the mark before a short method is a part of the code, as before a long one. A macro call with a definition stands only between the definitions.
+    quotes = ["x = quote\n @noinline g(b) = b\nend", "x = :(@noinline g(b) = b)", "x = quote\n @noinline g(b::Int)::Int = b\n 1\nend"]
+    calls = ["@m @noinline g(b) = b", "@m(@noinline g(b) = b)", "@m a @noinline g(b) = b"]
+    codes = [["function f(a)\n $statement\n return x\nend" for statement in quotes]; calls]
+    @test compare_readers(codes) == (; accepted = length(codes), rejected = 0, stricter = 0, different = 0)
+    @test compare_printed(codes) == (; accepted = length(codes), different = 0)
     # Behind a name in a text, a sign such as `→` ends the name. Julia refuses other signs there, such as `—`, and each letter that a name can have.
     texts = [replace(place, "#" => letter) for letter in ("→", "…", "·", "«", "±", "≤", "∈", "\u300c") for place in ("x = \"\$a#\"", "x = \"#\$a# \$(a)#\$b\"", "x = \"\"\"\n    \$a#\n    \"\"\"", "x = `ls \$a#`")]
     @test compare_statements(texts).different == 0

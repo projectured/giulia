@@ -933,17 +933,22 @@ end
 # the caller says it.
 const HAS_RUN_BRACES = Ref(false)
 
-"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter, which no type of the tests has."
+# A name with a small first letter, which no type of the tests has, in the description of a type.
+const VARIABLE_IN_TYPE = r"(^|[{,])\p{Ll}"
+
+"Whether only the run can know a type in braces: it holds a value, or the type of a name that can be a variable, or a name with a small first letter."
 function can_be_run_type(type)
     description = find_description(describe_type, type)
-    return description === nothing || occursin("Typeof {", description) || occursin(r"[{,]\p{Ll}", description)
+    return description === nothing || occursin("Typeof {", description) || occursin(VARIABLE_IN_TYPE, description)
 end
 
 "A type in braces that stands as a value or before the values of a call."
 function describe_value_type(type)
     (HAS_RUN_BRACES[] && Meta.isexpr(type, :curly)) || return describe_type(type)
     description = find_description(describe_type, type)
-    return description === nothing ? string(describe_name(type.args[1]), "{", join(map(describe_run_part, type.args[2:end]), ","), "}") : description
+    # A union with a variable keeps its members as the text has them, also when it has only one.
+    has_open_union = description !== nothing && count_name(type, :Union) > 0 && occursin(VARIABLE_IN_TYPE, description)
+    return description === nothing || has_open_union ? string(describe_name(type.args[1]), "{", join(map(describe_run_part, type.args[2:end]), ","), "}") : description
 end
 
 function describe_run_part(part)
@@ -1851,8 +1856,15 @@ function has_value_mark(text)
     return false
 end
 
+"Whether a method with `@noinline` in the code for a macro is one without `function`. Such a method of the program itself starts the text."
+has_short_method_in_code(text) = any(start -> start > 1 && has_value_mark(SubString(text, start)), first.(findall("(noinline (function ", text)))
+
+"Whether the description of a method with `@noinline` in code gives the one statement of its block as a value."
+const HAS_SHORT_METHODS = Ref(false)
+
 "The trees of the compiler. Where the parser of Julia gives a method the one statement of its block as a value, the method has it here too."
 function describe_trees(names, trees, expected)
+    HAS_SHORT_METHODS[] = expected !== nothing && any(has_short_method_in_code, expected)
     has_value(index) = expected !== nothing && length(expected) == length(trees) && has_value_mark(expected[index])
     return [JuliaReader.number_kept_values(describe_node(names, tree; has_value = has_value(index))) for (index, tree) in enumerate(trees)]
 end
@@ -1870,7 +1882,7 @@ function describe_node(names, node; has_value = false)
     join_parts = JuliaReader.join_parts
     if kind == Compiler.NODE_FUNCTION && (value = find_only_block(children[3])) !== nothing && length(value.children) > 1
         parts[3] = describe_path(names, value, true)
-    elseif has_value && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
+    elseif (has_value || HAS_SHORT_METHODS[] && Compiler.has_noinline(node)) && kind == Compiler.NODE_FUNCTION && length(children[3].children) == 1
         parts[3] = join_parts(JuliaReader.VALUE_MARK, describe_closure_block(names, children[3]))
     end
     kind == Compiler.NODE_STRUCT && return join_parts("struct", name, parts...)

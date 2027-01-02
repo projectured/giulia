@@ -151,7 +151,7 @@ function write_code_block!(writer::CodeWriter, code::Code)
     return
 end
 
-# Whether the statements of a block can stand as `(a; b)`. A definition of a program, which code for a macro can have, stands only in lines of its own. A function there is a local one: it has
+# Whether the statements of a block can stand as `(a; b)`. A definition of a program, which code for a macro can have, stands only in lines of its own, and so does a method with `@noinline`. A function there is a local one: it has
 # no argument with `...`, and its name has one method.
 function can_stand_in_line(statements::Vector{Any})::Bool
     names = Any[]
@@ -160,7 +160,7 @@ function can_stand_in_line(statements::Vector{Any})::Bool
             head = string(statement.head)
             if head == "struct" || head == "abstract" || head == "primitive" || head == "const" || head == "macro" || head == "function" && length(statement.args) == 1
                 return false
-            elseif ends_with_loop_task(statement)
+            elseif ends_with_loop_task(statement) || head == "macrocall" && statement.args[1] == Symbol("@noinline")
                 return false
             elseif head == "function"
                 call = get_signature_call(statement.args[1])
