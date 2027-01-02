@@ -1798,9 +1798,25 @@ end
 function read_source(program::Program, source::String)
     reading = read_definitions(source, program.names, true)
     if length(reading.definitions) != 1 || length(reading.error_lines) > 0
-        error("the source of a slot is not one definition")
+        error(describe_unread_source(reading, source))
     end
     return reading.definitions[1].tree
+end
+
+# Why a source is not one definition, with its first line that is no comment. Each command checks a new definition, so this is the definition of another version of Giulia, which could read it.
+function describe_unread_source(reading::Reading, source::String)::String
+    reason = "it is not one definition"
+    if length(reading.error_lines) > 0
+        reason = combine_texts(["line ", make_number_text(reading.error_lines[1]), ": ", reading.error_messages[1]])
+    end
+    first = 1
+    while has_text_at(source, first, "#")
+        while first < ncodeunits(source) && get_byte(source, first) != 10
+            first = first + 1
+        end
+        first = first + 1
+    end
+    return combine_texts(["this version of Giulia can not read the definition `", get_first_line(source, first, ncodeunits(source)), "` of the program: ", reason])
 end
 
 # The tree in a slot, or a `NODE_NONE`. Each call gives a new tree, so the caller can change it. A method of `show` gives no value in it.

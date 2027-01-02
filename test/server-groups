@@ -128,6 +128,7 @@ server/AnswerList.gl
 server/TestRun.gl
 server/PatternCheck.gl
 server/ShowAnswer.gl
+server/TestObstacle.gl
 server/VersionAnswer.gl
 server/EditAnswer.gl
 server/LostField.gl
@@ -197,6 +198,7 @@ test/ExplanationTest.gl
 test/RequestEndTest.gl
 test/HashTest.gl
 test/GitBranchTest.gl
+test/TestObstacleTest.gl
 test/BranchRuleTest.gl
 test/SaveTest.gl
 test/LoadTest.gl

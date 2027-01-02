@@ -8801,3 +8801,18 @@ end
 - **The converter writes the `return` or the variable,** so the text of a package in Julia needs no change by hand.
 - **Rejected: a warning in place of the error,** for each value or only for a field. No definition that was converted up to now needs it.
 - **Shown by:** [ReaderTest.gl](../../test/ReaderTest.gl).
+
+## 402. The store keeps the tests that an error stops
+
+**Built** in [TestObstacle.gl](../../server/TestObstacle.gl). **The user** decided it on 2027-01-01 with the words "yes, keep the stopped tests in the store".
+
+`giulia branches` says for each branch how many tests pass. A test that can reach an error does not pass, so the command needs all callers of each error. In the store of ProjecturEd, with an error
+that 589 of 590 tests can reach, each call of the command took 106 s and 453 G instructions. With the table it takes 3.4 s and 2.7 G.
+
+- **The table `stopped_tests` has a row for each program with an error,** and the edit or the merge that made the program writes it. The answer of an edit needs the same search, so the edit only writes the result.
+- **`branches` reads the row, and searches only when the program has none.** Then it writes the row.
+- **A row names its check and its server.** So no row stays after a new version of a C library or after another version of Giulia.
+- **Rejected: a table of the computed group.** A new table there changes the number of these tables, and each store would lose all answers at the next start of a server.
+- **Rejected: a count in place of the tests.** The answers need the names, and a list of numbers is small: 4 bytes for each test, 2.4 kB for the 589 tests of ProjecturEd.
+- **The cost:** an edit beside an error that stops the tests of 2,000 functions needs 0.49 % more instructions. In a store from before the table, the first `giulia branches` searches once more: 113 s and 456 G in the store above.
+- **Shown by:** [TestObstacleTest.gl](../../test/TestObstacleTest.gl), and the random comparison `servers`, which compares each row with a new search after each command.

@@ -28,6 +28,7 @@ function make_computed_tables!(store::Store, number::Int)
     # A process of the server before can still use a block of an older code file.
     code_file = find_last_code_file() + 1
     run_commands!(store.database, make_drop_commands())
+    run_commands!(store.database, "DELETE FROM stopped_tests")
     run_commands!(store.database, combine_texts(["DELETE FROM texts WHERE number NOT IN (SELECT thing FROM changes
         UNION SELECT version FROM changes WHERE part NOT IN (", make_number_text(PART_SHORT_NUMBER), ", ", make_number_text(PART_VERSION), ") UNION SELECT definition FROM origins)"]))
     run_commands!(store.database, combine_texts([COMPUTED_TABLES, "\nPRAGMA user_version = ", make_number_text(number)]))

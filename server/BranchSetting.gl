@@ -228,14 +228,17 @@ end
 # A test that reaches a definition with an error does not pass, as in the answer of `test`.
 function write_test_counts!(writer::JsonWriter, bound::BoundProgram)
     program = bound.program
-    obstacles = find_obstacles(bound, list_faults(bound))
+    is_stopped = make_number_map()
+    for test in find_stopped_tests!(bound)
+        set_value!(is_stopped, test, 1)
+    end
     passed_count = 0
     other_count = 0
     open_count = 0
     known = make_name_keys()
     for test in list_tests(program)
         outcome = OUTCOME_FAILED
-        if find_value(obstacles.error_slots, test) == 0
+        if find_value(is_stopped, test) == 0
             outcome = find_kept_result(program, known, test, false).outcome
         end
         if outcome == OUTCOME_PASSED
