@@ -740,7 +740,8 @@ end
 
 # A method of a function of the language takes no call that the language computes, so no edit changes what `1 + 2` or `values[1]` means. A method that accepts only structs and abstract
 # types of the program, or functions, at one place or more takes none: each function that is a value comes from a program, and the language has an operation for none. An `AbstractVector{T}` counts
-# too for the functions of `keeps_method_of_arrays`. Each other method takes only types for which the language computes nothing, such as `isless(a::String, b::String)` and `f ∘ g`.
+# too for the functions of `keeps_method_of_arrays`, and for a `write` into each `IO`. Each other method takes only types for which the language computes nothing, such as
+# `isless(a::String, b::String)` and `f ∘ g`.
 function check_language_method!(reading::Reading, node::Node)
     if node.name == NAME_DECLARE
         check_value_method!(reading, node)
@@ -753,7 +754,7 @@ function check_language_method!(reading::Reading, node::Node)
     parameters = get_type_parameters(node)
     has_own_place = false
     accepted = [NAME_FUNCTION_TYPE]
-    if keeps_method_of_arrays(node.name)
+    if keeps_method_of_arrays(node.name) || node.name == NAME_WRITE && writes_into_each_output(node, parameters)
         push!(accepted, NAME_ABSTRACT_ARRAY)
     end
     count = 0
@@ -836,6 +837,26 @@ end
 function keeps_method_of_arrays(name::Int)
     return name == NAME_LENGTH || name == NAME_GETINDEX || name == NAME_COPY || name == NAME_ITERATE || name == NAME_EQUAL || name == NAME_ISEQUAL || name == NAME_HASH ||
            name == NAME_EACHINDEX
+end
+
+# Whether the first argument of a method of `write` takes each `IO`. Such a method for an `AbstractVector{T}` takes no array of bytes, because the language has
+# `write(io::IO, bytes::Vector{UInt8})`, whose second type is more exact. A method for an `IOContext` only would fit `write(context, UInt8[1, 2])` as well as the one of the language.
+function writes_into_each_output(node::Node, parameters::Vector{Node})
+    arguments = node.children[1].children
+    if length(arguments) == 0
+        return false
+    elseif is_open_argument(arguments[1], parameters)
+        return true
+    elseif arguments[1].kind != NODE_TYPED_NAME
+        return false
+    end
+    type = arguments[1].children[1]
+    for parameter in parameters
+        if type.kind == NODE_NAME && parameter.name == type.name
+            return is_plain_name(parameter.children[1], NAME_IO)
+        end
+    end
+    return is_plain_name(type, NAME_IO)
 end
 
 # Whether each argument of a method takes each value: `items`, `items::Any`, or `items::I` with `where {I}`.

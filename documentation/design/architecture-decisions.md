@@ -5606,6 +5606,7 @@ error to its callers, and asks for each call with values of open types whether i
   knows the type, so no edit changes what this call means.
 - **Only seven functions have the addition:** `length`, `getindex`, `copy`, `iterate`, `==`, `isequal` and `hash`. The language computes each of them for each array, so the rule holds for every call. It has no `+` of two arrays, so a method of `+`
   for `AbstractVector{T}` would be refused at the call `[1] + [2]`, where Julia takes it.
+- **`write(io::IO, items)` has the addition too,** by [decision 415](#415-write-takes-each-list).
 - **`push!` and `setindex!` do not have it,** because an element can be a value of the program. `push!(shapes, circle)` asks the methods of the program, and a method for `AbstractVector{T}` would then win against the language.
 - **An operation without a method ends the run,** where Julia computes it from the `size` and the `getindex` of an own array type. No `catch` takes this end.
 - **The print `[4, 5]` of an own list belongs to the language** ([LanguagePrint.gl](../../compiler/LanguagePrint.gl)), and not to the library. A method `Base.show(io::IO, items::AbstractVector)` would also take the arrays of the language, and
@@ -8876,3 +8877,28 @@ that 589 of 590 tests can reach, each call of the command took 106 s and 453 G i
 - **Rejected: a count in place of the tests.** The answers need the names, and a list of numbers is small: 4 bytes for each test, 2.4 kB for the 589 tests of ProjecturEd.
 - **The cost:** an edit beside an error that stops the tests of 2,000 functions needs 0.49 % more instructions. In a store from before the table, the first `giulia branches` searches once more: 113 s and 456 G in the store above.
 - **Shown by:** [TestObstacleTest.gl](../../test/TestObstacleTest.gl), and the random comparison `servers`, which compares each row with a new search after each command.
+
+## 415. `write` takes each list
+
+**Built** in [Reader.gl](../../compiler/Reader.gl) and [write.gl](../../library/library/write.gl). **The user** decided it on 2027-01-02 with the words "Way A".
+
+```julia
+struct Header <: AbstractVector{UInt8}
+    bytes::Vector{UInt8}
+end
+Base.size(header::Header) = (length(header.bytes),)
+Base.getindex(header::Header, place::Int) = header.bytes[place]
+
+write(io, Header(UInt8[1, 2]))               # 2, and the two bytes go out, as in Julia
+```
+
+ProjecturEd writes a list of its own in this way. The language has `write(io::IO, bytes::Vector{UInt8})`, and the reader refused each method of `write` for an `AbstractArray`.
+
+- **This is an addition to [decision 234](#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays).** The language computes a `write` only for one list type, `Vector{UInt8}`. For each other list, a call without a method is an error of the edit.
+- **The first argument must take each `IO`.** Then the method of the language is the more exact one for `Vector{UInt8}`, so no edit changes what `write(io, UInt8[1, 2])` means. A method for an `IOContext` or for an `IOBuffer` only would fit this call equally well, so it is
+  refused.
+- **The library has one method for all lists,** `Base.write(io::IO, items::AbstractArray)`. A program can add a method for its own list type.
+- **The bytes are those of Julia:** one for a `Bool`, four for a `Char`, and 8 for each 64 flags of a `BitVector`. A list whose type of the items is not a type of plain bits throws the same error as in Julia, also when the list is empty.
+- **A list of structs or of tuples is missing.** The run ends with a message that names the form, and the library gives no wrong bytes.
+- **Rejected: the converter writes a loop in place of the call.** The converted text would not have the form of the Julia text.
+- **Shown by:** [ByteBufferTest.jl](../../test/ByteBufferTest.jl), [FlagListTest.jl](../../test/FlagListTest.jl) and [ReaderTest.gl](../../test/ReaderTest.gl).

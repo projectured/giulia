@@ -924,6 +924,10 @@ function Base.setindex!(flags::BitMatrix, flag::S, row::Int, column::Int)::BitMa
     return flags
 end
 
+function Base.write(io::IO, flags::BitMatrix)::Int
+    return write(io, flags[:])
+end
+
 function Base.copy(flags::BitMatrix)::BitMatrix
     return BitMatrix(copy(flags.held))
 end

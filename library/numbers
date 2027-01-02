@@ -690,7 +690,10 @@ write(9108, Vector{UInt8}) k0v92h02iy
 write(IO, 7195{String}) wl93bn1w4k
 write(IO, 7205) zzjh5rwbja
 write(IO, 8781) wls1njfn7u
+write(IO, 8819) chn974t52t
 write(IO, 8896) nzx16vnqgx
+write(IO, 9929) hqe6a35zxj
+write(IO, AbstractArray) jjvcqza0rb
 write(IO, Any, Any, Vararg{Any}) y8jpx97g8d
 write(IO, Bool) gl8srz8k4o
 write(IO, Char) fvzedtsv42
@@ -3428,8 +3431,12 @@ zip(Any, Any, Any) in7jtsh2i4
 8959(Union{Float64,Int}, Union{Float64,Int}, Int) ns8umfuiwi
 8960 ikxw6pfy2g
 8961 cey18q9y9g
+8961(Vector{UInt8}, Any) r55kj30ix5
+8961(Vector{UInt8}, Bool) g1b86v4tdn
+8961(Vector{UInt8}, Char) e1brzu6wzb
 8961(Vector{UInt8}, Float32) qe4mrac8sk
 8961(Vector{UInt8}, Float64) k9vogcwqpb
+8961(Vector{UInt8}, UInt8) syjcyzbnle
 8961(Vector{UInt8}, Union{Int,Int16,Int32,Int8,UInt16,UInt32,UInt64}) id2s8pw7rv
 8962 yhr0b4ufk1 library/floatrange.gl
 8963 r9nmvpufkf

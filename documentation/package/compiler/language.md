@@ -1651,12 +1651,14 @@ end
   for [`items[places]`](../library/library.md#the-ranges), for `String(symbol)` and for `x ^ 2.5`. A method of a program for fewer types than the one of the library is the one that a call selects, also inside `sort`.
 - **An `AbstractVector{T}` counts too** for `length`, `getindex`, `copy`, `iterate`, `eachindex`, `==`, `isequal` and `hash`, and so do `AbstractArray` and `AbstractMatrix`
   ([decision 234](../../design/architecture-decisions.md#234-a-method-can-take-an-abstract-type-of-the-arrays-and-the-language-keeps-its-own-arrays)). The language keeps its own method for each `Vector{T}`, so only an own array
-  type reaches the method of the program: `length([1, 2])` has the same meaning in each program.
+  type reaches the method of the program: `length([1, 2])` has the same meaning in each program. `write` has this rule too
+  ([decision 415](../../design/architecture-decisions.md#415-write-takes-each-list)), when the first argument takes each `IO`.
 - **`Function` is such a type too,** because each function that is a value comes from a program. The language has only `==` and `!=` for functions.
 - **A comparison with one value** can take each type ([the functions that compare](#a-comparison-with-one-value-and-the-opposite-of-a-function)), and so can `∘`, `|>`, `=>`, `in` and `:`
   ([the signs without a meaning](#the-signs-without-a-meaning)), and `lastindex`.
 - **A `write` of a program** can take each call that the language does not compute itself. The language writes a text, a byte and an array of bytes into an `IO`, and only in a call with two values. So a method can take a `String` first, which is the path
-  of a file, another value behind an `IO`, or more than two values.
+  of a file, another value behind an `IO`, or more than two values. `Base.write(io::IO, items::AbstractVector{T}) where {T}` is possible too, and `write(io, UInt8[1, 2])` stays the one of the language. With
+  `io::IOContext` or `io::IOBuffer` it is refused, because both methods would then fit the call `write(io, UInt8[1, 2])` equally well.
 - **The name has `Base.`** in a definition and not in a call. The printer writes an operator as `Base.:(==)`. The reader also takes `Base.:+`, as Julia does.
 - **An operation without an own method** has the method of Julia. `a == b` is `a === b`, `a != b` is `!(a == b)`, `a < b` is `isless(a, b)`,
   `a > b` is `b < a`, `a <= b` is `(a < b) | (a == b)`, and `a >= b` is `b <= a`. So a struct with a method of `==` also has `!=`, and one with a method of

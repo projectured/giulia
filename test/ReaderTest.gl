@@ -586,7 +586,8 @@ function test_reader_takes_a_method_of_the_language_for_calls_without_a_meaning(
     for signature in ["Base.isless(a::String, b::String)", "Base.isless(a::Tuple, b::Tuple)", "Base.isless(a::Vector, b::Vector)", "Base.:<(a::Tuple, b::Tuple)", "Base.:<(a::String, b)",
                       "Base.eachindex(items::Tuple)", "Base.getindex(items::Vector{T}, places::AbstractVector{Int}) where {T}", "Base.getindex(items::Vector{Int}, a::Int, b::Int)",
                       "Base.length(x::Int; y::Row)", "Base.length(x::Union{Row,Nothing})", "Base.length(x::Val{:a})", "Base.length(::Type{Row})", "Base.:+(x::Union{Function,Nothing}, y)",
-                      "Base.:+(a::T, b::T) where {T<:AbstractString}", "Base.:^(x, y::Float64)", "Base.String(x::Union{Symbol,Vector{Char}})", "Base.:&(a::Float64, b::Real)"]
+                      "Base.:+(a::T, b::T) where {T<:AbstractString}", "Base.:^(x, y::Float64)", "Base.String(x::Union{Symbol,Vector{Char}})", "Base.:&(a::Float64, b::Real)",
+                      "Base.write(io::IO, items::AbstractArray)", "Base.write(io::T, items::V) where {T<:IO,V<:AbstractVector{Bool}}", "Base.write(io, items::AbstractVector{T}) where {T}"]
         push!(texts, make_signature_text(signature))
     end
     return are_read(texts)
@@ -597,7 +598,8 @@ function test_reader_refuses_a_method_of_the_language_for_a_call_with_a_meaning(
     for signature in ["Base.isless(a::Real, b::Real)", "Base.isless(a, b)", "Base.isless(a::Char, b::Union{Char,String})", "Base.:<(a::T, b::T) where {T}", "Base.eachindex(items::Vector)",
                       "Base.eachindex(items)", "Base.iterate(items::Vector{Int})", "Base.iterate(item::Int)", "Base.getindex(items::Vector{T}, place) where {T}", "Base.getindex(items::Tuple, place::Int)",
                       "Base.String(x::Vector)", "Base.String(x::Vector{UInt8})", "Base.:^(x::Int, y::Real)", "Base.:&(a::Integer, b::Real)", "Base.:+(a::Ptr{UInt8}, b::Int)", "Base.:-(a::AbstractChar, b::AbstractChar)",
-                      "Base.length(items::Tuple{Int,Int})", "Base.length(items::NamedTuple)", "Base.isless(a::String, b::String = \"\")"]
+                      "Base.length(items::Tuple{Int,Int})", "Base.length(items::NamedTuple)", "Base.isless(a::String, b::String = \"\")",
+                      "Base.write(io::IOContext, items::AbstractVector)", "Base.write(io::IOBuffer, items::AbstractArray)", "Base.write(io::IO, items::Vector{UInt8})", "Base.write(io::IO, items)"]
         push!(cases, make_refused_signature(signature, "needs an argument that takes only structs"))
     end
     return are_refused(cases)

@@ -1545,14 +1545,19 @@ end
 | a `Char`, a `Symbol` | those of its text |
 | a number | the bytes that it has in memory, the lowest one first. `write(io, 1)` writes 8 bytes. |
 | a `Bool` | one byte, 0 or 1 |
-| a `Vector` of numbers, a range | those of each number |
+| a list or a matrix of numbers, a view, a range, an own list type | those of each number |
+| a list of `Bool` | one byte for each item |
+| a list of `Char` | 4 bytes for each item, which are those of its place in the memory and not those of its text |
+| a `BitVector`, a `BitMatrix` | 8 bytes for each 64 flags |
 | another stream | all bytes that it still has |
 | several values | those of each value, one after the other |
 
 - **An own type below `IO`** needs only a `write` of a byte, and gets all of these.
 - **`flush(io)`** gives `nothing` for an `IOBuffer` and for an own type, and a program can add a method for its own type. For an `IOContext` it is an error, because the library does not know the output inside. In Julia, it reaches this output. So call `flush` with the output itself.
 - **An own type below `IO` that a `write` reads** needs an `eof` and a `readavailable`, as in Julia.
-- **What is missing:** a `write` of a struct, of a `Vector{Bool}` or a `Vector{Char}`, of a list type of the program or a view, and of a tuple.
+- **An own list type** needs only its `size` and its `getindex` ([decision 415](../../design/architecture-decisions.md#415-write-takes-each-list)). Its items can have each type of the table. A list with another type of items, such as
+  `Any[]` or `["a"]`, throws the error of Julia.
+- **What is missing:** a `write` of a struct, of a tuple, and of a list of these. The run ends with a message that names the missing form.
 
 ### The standard streams
 
